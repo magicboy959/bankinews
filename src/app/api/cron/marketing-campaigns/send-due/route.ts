@@ -2,6 +2,7 @@ import { dbQuery } from "@/lib/db/query";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { ok, serverError, unauthorized } from "@/lib/http";
 import { sendStoredMarketingCampaign } from "@/lib/marketing-campaigns";
+import { getNewsletterConfig } from "@/lib/newsletter-config";
 
 type DueCampaignRow = {
   id: number;
@@ -15,13 +16,14 @@ export async function GET(request: Request) {
   }
 
   try {
+    const config = await getNewsletterConfig();
     const rows = await dbQuery<DueCampaignRow[]>(
       `SELECT id
        FROM marketing_campaigns
-       WHERE (status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW())
-          OR status = 'sending'
+       WHERE status = 'sending'
+          OR (? = 1 AND status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW())
        ORDER BY scheduled_at ASC, id ASC
-       LIMIT 1`
+       LIMIT 1`, [config.automaticSending ? 1 : 0]
     );
 
     const results: Array<{ id: number; status: string; acceptedCount: number; failedCount: number }> = [];

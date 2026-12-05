@@ -235,10 +235,10 @@ export async function POST(request: Request) {
     if (action === "update-config") {
       const administrator = await requireRole("administrator");
       if (!administrator) return forbidden("Administrator access required.");
-      const parsed = z.object({ timeZone: z.string().min(3).max(80), dailySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weeklyDay: z.number().int().min(0).max(6), weeklySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), automaticGeneration: z.boolean(), maxRecipientsPerCampaign: z.number().int().min(1).max(100000) }).safeParse(body?.data);
+      const parsed = z.object({ timeZone: z.string().min(3).max(80), dailySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weeklyDay: z.number().int().min(0).max(6), weeklySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), automaticGeneration: z.boolean(), automaticSending: z.boolean(), maxRecipientsPerCampaign: z.number().int().min(1).max(100000) }).safeParse(body?.data);
       if (!parsed.success) return badRequest("Invalid newsletter configuration.");
       try { new Intl.DateTimeFormat("en", { timeZone: parsed.data.timeZone }); } catch { return badRequest("Choose a supported time zone."); }
-      const config = parseNewsletterConfig({ ...parsed.data, automaticSending: false });
+      const config = parseNewsletterConfig(parsed.data);
       await dbExecute(`UPDATE settings SET setting_value = ?, updated_at = NOW() WHERE setting_key = 'newsletter'`, [JSON.stringify(config)]);
       return ok({ config });
     }

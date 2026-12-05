@@ -38,11 +38,11 @@ test("newsletter token generation fails closed without a strong server secret", 
   assert.throws(() => createNewsletterToken(1, "confirm"), /32-character/);
 });
 
-test("newsletter schedule parser validates values and never enables automatic sending", () => {
+test("newsletter schedule parser validates values and reads automatic sending configuration", () => {
   const parsed = parseNewsletterConfig({ timeZone: "Asia/Dubai", dailySendTime: "08:30", weeklyDay: 4, weeklySendTime: "09:00", automaticGeneration: true, automaticSending: true, maxRecipientsPerCampaign: 500 });
   assert.equal(parsed.timeZone, "Asia/Dubai");
   assert.equal(parsed.automaticGeneration, true);
-  assert.equal(parsed.automaticSending, false);
+  assert.equal(parsed.automaticSending, true);
   assert.equal(parsed.maxRecipientsPerCampaign, 500);
   const invalid = parseNewsletterConfig({ dailySendTime: "25:90", weeklyDay: 8, maxRecipientsPerCampaign: -1 });
   assert.equal(invalid.dailySendTime, "07:00");

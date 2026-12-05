@@ -17,7 +17,7 @@ type DashboardData = {
   campaigns: Campaign[];
   categories: Category[];
   deliveryStatus: Record<string, number>;
-  config: { timeZone: string; dailySendTime: string; weeklyDay: number; weeklySendTime: string; automaticGeneration: boolean; automaticSending: false; maxRecipientsPerCampaign: number };
+  config: { timeZone: string; dailySendTime: string; weeklyDay: number; weeklySendTime: string; automaticGeneration: boolean; automaticSending: boolean; maxRecipientsPerCampaign: number };
   emailProvider: { name: string; configured: boolean };
 };
 
@@ -234,6 +234,7 @@ export function NewsletterAdminDashboard() {
             <label className="text-xs font-semibold">Weekly day (0=Sun)<input type="number" min={0} max={6} value={config?.weeklyDay ?? 1} onChange={(event) => config && setConfig({ ...config, weeklyDay: Number(event.target.value) })} className="mt-1 w-full rounded border bg-[var(--surface)] p-2 text-sm" /></label>
             <label className="text-xs font-semibold">Weekly generation time<input type="time" value={config?.weeklySendTime ?? "07:00"} onChange={(event) => config && setConfig({ ...config, weeklySendTime: event.target.value })} className="mt-1 w-full rounded border bg-[var(--surface)] p-2 text-sm" /></label>
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={config?.automaticGeneration ?? false} onChange={(event) => config && setConfig({ ...config, automaticGeneration: event.target.checked })} />Automatically generate review drafts on schedule</label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={config?.automaticSending ?? false} onChange={(event) => config && setConfig({ ...config, automaticSending: event.target.checked })} />Automatically send approved and scheduled campaigns</label>
             <label className="text-xs font-semibold sm:col-span-2">Maximum recipients per campaign<input type="number" min={1} max={100000} value={config?.maxRecipientsPerCampaign ?? 2000} onChange={(event) => config && setConfig({ ...config, maxRecipientsPerCampaign: Number(event.target.value) })} className="mt-1 w-full rounded border bg-[var(--surface)] p-2 text-sm" /></label>
           </div>
           <button disabled={busy || !config} onClick={() => config && void action("update-config", config, false)} className="rounded bg-[#0A2342] px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Save configuration</button>

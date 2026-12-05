@@ -6,7 +6,7 @@ export type NewsletterConfig = {
   weeklyDay: number;
   weeklySendTime: string;
   automaticGeneration: boolean;
-  automaticSending: false;
+  automaticSending: boolean;
   maxRecipientsPerCampaign: number;
 };
 
@@ -37,8 +37,7 @@ export function parseNewsletterConfig(raw: unknown): NewsletterConfig {
     weeklyDay: Number.isInteger(weeklyDay) && weeklyDay >= 0 && weeklyDay <= 6 ? weeklyDay : DEFAULT_NEWSLETTER_CONFIG.weeklyDay,
     weeklySendTime: time(value.weeklySendTime, DEFAULT_NEWSLETTER_CONFIG.weeklySendTime),
     automaticGeneration: value.automaticGeneration === true,
-    // Delivery automation stays off until campaigns have a human approval.
-    automaticSending: false,
+    automaticSending: value.automaticSending === true,
     maxRecipientsPerCampaign: Number.isInteger(recipientCap) && recipientCap > 0 ? Math.min(recipientCap, 100_000) : DEFAULT_NEWSLETTER_CONFIG.maxRecipientsPerCampaign,
   };
 }
