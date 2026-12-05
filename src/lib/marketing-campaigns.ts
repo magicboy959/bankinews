@@ -5,6 +5,16 @@ import { sendSmtpEmail } from "@/lib/email/smtp";
 import { appendUnsubscribeFooter } from "@/lib/newsletter-unsubscribe";
 import { appendMarketingCampaignTrackingHtml } from "@/lib/marketing-campaign-tracking";
 
+const newsletterActivationEligibility = `(
+  s.confirmed_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM audit_logs al
+    WHERE al.entity_type = 'newsletter_subscriber'
+      AND al.entity_id = s.id
+      AND al.action = 'admin_force_activated'
+      AND JSON_UNQUOTE(JSON_EXTRACT(al.metadata, '$.consentRecorded')) = 'true'
+  )
+)`;
+
 type CampaignRow = DbRow & {
   id: number;
   subject: string;
@@ -54,7 +64,7 @@ export async function countEligibleNewsletterRecipients(campaignId: number) {
   if (!campaign) return 0;
   const rows = await dbQuery<{ count: number }[]>(
     `SELECT COUNT(*) AS count FROM newsletter_subscribers s
-     WHERE s.status = 'active' AND s.confirmed_at IS NOT NULL AND s.preferred_language = ?
+     WHERE s.status = 'active' AND ${newsletterActivationEligibility} AND s.preferred_language = ?
        AND NOT EXISTS (SELECT 1 FROM newsletter_suppressions sup WHERE sup.email_normalized = LOWER(TRIM(s.email)))
        AND (? <> 'daily_digest' OR s.frequency = 'daily')
        AND (? <> 'weekly_report' OR s.frequency = 'weekly')
@@ -96,7 +106,7 @@ async function prepareCampaign(campaignId: number) {
         `INSERT IGNORE INTO newsletter_deliveries (campaign_id, subscriber_id, email_snapshot, status)
          SELECT ?, s.id, s.email, 'queued'
          FROM newsletter_subscribers s
-         WHERE s.status = 'active' AND s.confirmed_at IS NOT NULL AND s.preferred_language = ?
+         WHERE s.status = 'active' AND ${newsletterActivationEligibility} AND s.preferred_language = ?
            AND NOT EXISTS (SELECT 1 FROM newsletter_suppressions sup WHERE sup.email_normalized = LOWER(TRIM(s.email)))
            AND (? <> 'daily_digest' OR s.frequency = 'daily')
            AND (? <> 'weekly_report' OR s.frequency = 'weekly')
@@ -185,7 +195,7 @@ export async function sendStoredMarketingCampaign(campaignId: number, batchSize 
   for (const delivery of deliveries) {
     try {
       const current = await dbQuery<{ eligible: number }[]>(
-        `SELECT (s.status = 'active' AND s.confirmed_at IS NOT NULL AND s.preferred_language = c.language
+        `SELECT (s.status = 'active' AND ${newsletterActivationEligibility} AND s.preferred_language = c.language
           AND (? <> 'daily_digest' OR s.frequency = 'daily')
           AND (? <> 'weekly_report' OR s.frequency = 'weekly')
           AND (? <> 'breaking_alert' OR s.breaking_alerts_enabled = 1)
