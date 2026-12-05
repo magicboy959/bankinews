@@ -165,10 +165,19 @@ Facebook uses `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN`. Instagram is configur
 
 WhatsApp Channel updates use a manual copy/open handoff because Meta's official WhatsApp Business API does not provide an endpoint for publishing WhatsApp Channel updates. Unofficial WhatsApp Web automation is intentionally not used.
 
+## Direct Advertising
+
+- Advertisers submit campaign requests at `/ar/advertise` or `/en/advertise`; no card or bank credentials are collected.
+- Staff configure each placement and currency's daily estimate and overlapping campaign limit in Admin → Advertising. Advertisers can choose USD (default), SDG, AED, or EGP. Requests reserve capacity for 7 days while awaiting review or payment.
+- Staff review the company, creative, destination URL, placement, and dates, then set the final quote and invoice reference.
+- Staff enter bank-transfer instructions on the quote; the system emails a branded invoice. After staff verify the transfer, they record its reference to activate the campaign and email a payment confirmation.
+- Direct banners currently serve on the homepage, article top/sidebar, category pages, and mobile footer. Timestamped impression and click events power date-range reports and CSV exports in the advertising admin screen.
+- After a paid campaign ends, the daily advertising cron emails the advertiser a delivery report with impressions, clicks, and click-through rate; failed reports are retried automatically. Configure the cron in Vercel and set `CRON_SECRET`.
+- Payment confirmation emails include an expiring private report link so advertisers can follow campaign performance before it ends.
+- Admin → Advertising can revoke a campaign report link and email a replacement if the link is shared accidentally.
+- All five advertiser-facing placements are open in USD, SDG, AED, and EGP. Daily rates currently remain unset, so the form accepts requests and tells advertisers the estimate will follow after review; staff set the rates in the dashboard and issue the final manual quote. No online payment gateway is configured. The current CI workflow runs ESLint, unit tests, TypeScript checks, applies migrations to a temporary MySQL database, and builds the app.
+- Configure SMTP with `EMAIL_OUTGOING_HOST`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, and `EMAIL_FROM` to deliver invoice and payment confirmation emails. Staff can retry failed messages from the campaign admin screen.
+
 ## Recommended Next Enhancements
 
-- Add full TipTap admin editor UX
-- Add moderation UI for comments and workflows
-- Add ad impression/click tracking UI
-- Add full multi-language content editing per entity
-- Add automated tests and CI pipeline
+- Add database-backed integration tests for advertiser ordering, editorial publishing, and campaign delivery.

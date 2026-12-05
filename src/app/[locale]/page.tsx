@@ -7,6 +7,7 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { HeroCarousel } from "@/components/home/hero-carousel";
 import { LanguageUnavailableNotice } from "@/components/ui/language-unavailable-notice";
 import { buildMetadata } from "@/lib/seo/metadata";
+import { DirectBannerAd } from "@/components/ads/direct-banner-ad";
 
 export async function generateMetadata({
   params,
@@ -68,6 +69,8 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       </section> : null}
 
       {data.heroSlides.length ? <HeroCarousel locale={safeLocale} slides={data.heroSlides} /> : null}
+
+      <DirectBannerAd placement="homepage_banner" locale={safeLocale} />
 
       {data.latest.length ? <section>
         <SectionHeading title={t.labels.latest} />

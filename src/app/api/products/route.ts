@@ -59,6 +59,7 @@ export async function POST(request: Request) {
 
       const createdProductId = productResult.insertId;
       const shortDescription = parsed.data.description.slice(0, 900);
+      const englishShortDescription = parsed.data.englishDescription.slice(0, 900);
 
       await execute(
         `INSERT INTO product_translations
@@ -70,9 +71,9 @@ export async function POST(request: Request) {
           shortDescription,
           parsed.data.description,
           createdProductId,
-          parsed.data.name,
-          shortDescription,
-          parsed.data.description,
+          parsed.data.englishName,
+          englishShortDescription,
+          parsed.data.englishDescription,
         ]
       );
 

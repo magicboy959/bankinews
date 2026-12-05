@@ -14,9 +14,9 @@ type DraftValue = Record<string, unknown>;
 const DEFAULT_GOOGLE_TEXT_MODEL = "gemini-3.6-flash";
 
 const targetFields: Record<Target, string[]> = {
-  bank: ["slug", "name", "shortDescription", "officialWebsite", "headquarters", "swiftCode"],
-  product: ["slug", "category", "name", "description", "officialSourceUrl"],
-  job: ["slug", "title", "organization", "location", "employmentType", "applicationDeadline", "description", "officialApplicationUrl"],
+  bank: ["slug", "name", "shortDescription", "englishName", "englishShortDescription", "officialWebsite", "headquarters", "swiftCode"],
+  product: ["slug", "category", "name", "description", "englishName", "englishDescription", "officialSourceUrl"],
+  job: ["slug", "title", "organization", "location", "employmentType", "englishTitle", "englishOrganization", "englishLocation", "englishEmploymentType", "applicationDeadline", "description", "englishDescription", "officialApplicationUrl"],
   rate: ["currencyName", "currencyCode", "officialBuy", "officialSell", "parallelBuy", "parallelSell", "rateDate", "source", "notes"],
   campaign: ["subject", "htmlContent", "textContent"],
   articleMetadata: ["slug", "articleType", "sourceUrl", "sourceAttribution", "imagePrompt", "altText", "caption", "credit"],

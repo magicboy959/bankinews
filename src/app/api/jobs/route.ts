@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     await dbExecute(`UPDATE jobs SET status = 'expired' WHERE application_deadline < CURDATE() AND status <> 'expired'`);
 
     const rows = await dbQuery<JobListRow[]>(
-      `SELECT j.id, j.slug, j.organization, j.location, j.employment_type AS employmentType,
+      `SELECT j.id, j.slug, jt.organization, jt.location, jt.employment_type AS employmentType,
               j.application_deadline AS applicationDeadline, j.official_application_url AS officialApplicationUrl,
               j.status, jt.title, jt.description
        FROM jobs j
@@ -72,15 +72,21 @@ export async function POST(request: Request) {
       const createdJobId = jobResult.insertId;
 
       await execute(
-        `INSERT INTO job_translations (job_id, locale, title, description, created_at, updated_at)
-         VALUES (?, 'ar', ?, ?, NOW(), NOW()), (?, 'en', ?, ?, NOW(), NOW())`,
+        `INSERT INTO job_translations (job_id, locale, title, description, organization, location, employment_type, created_at, updated_at)
+         VALUES (?, 'ar', ?, ?, ?, ?, ?, NOW(), NOW()), (?, 'en', ?, ?, ?, ?, ?, NOW(), NOW())`,
         [
           createdJobId,
           parsed.data.title,
           parsed.data.description,
+          parsed.data.organization,
+          parsed.data.location,
+          parsed.data.employmentType,
           createdJobId,
-          parsed.data.title,
-          parsed.data.description,
+          parsed.data.englishTitle,
+          parsed.data.englishDescription,
+          parsed.data.englishOrganization,
+          parsed.data.englishLocation,
+          parsed.data.englishEmploymentType,
         ]
       );
 

@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/cron-auth.test.ts src/lib/validation/editorial-workflow.test.ts src/lib/validation/schemas.test.ts",
+    "test": "tsx --test src/lib/cron-auth.test.ts src/lib/validation/editorial-workflow.test.ts src/lib/validation/schemas.test.ts src/lib/validation/bilingual-content.test.ts src/lib/advertising-report-access.test.ts",
     "check:production-env": "node scripts/check-production-env.mjs",
     "check:release": "npm run check:production-env && npm run lint && npm test && npm run build",
     "db:migrate": "node --env-file=.env scripts/migrate.mjs",

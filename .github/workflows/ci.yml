@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, test, typecheck, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-mysql-password-1234
+          MYSQL_DATABASE: bankinews_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --password=ci-mysql-password-1234"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NEXT_PUBLIC_APP_URL: https://bankinews-ci.example
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci-mysql-password-1234
+      DB_NAME: bankinews_ci
+      DB_SSL: "false"
+      AUTH_SECRET: ci-auth-secret-for-build-only-not-production-00000000
+      CRON_SECRET: ci-cron-secret-for-build-only-not-production-00000000
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run tests
+        run: npm test
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Apply migrations to CI database
+        run: |
+          cat > .env <<'ENV'
+          DB_HOST=127.0.0.1
+          DB_PORT=3306
+          DB_USER=root
+          DB_PASSWORD=ci-mysql-password-1234
+          DB_NAME=bankinews_ci
+          DB_SSL=false
+          ENV
+          npm run db:migrate
+          rm .env
+
+      - name: Check production environment requirements
+        run: npm run check:production-env
+
+      - name: Build application
+        run: npm run build

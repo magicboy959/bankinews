@@ -13,6 +13,8 @@ type BankDetailRow = DbRow & {
   showOnWebsite: number | boolean;
   name: string | null;
   shortDescription: string | null;
+  englishName: string | null;
+  englishShortDescription: string | null;
 };
 
 export async function GET(
@@ -25,9 +27,11 @@ export async function GET(
     const rows = await dbQuery<BankDetailRow[]>(
       `SELECT b.id, b.slug, b.official_website AS officialWebsite,
               b.headquarters, b.swift_code AS swiftCode, b.show_on_website AS showOnWebsite,
-              bt.name, bt.short_description AS shortDescription
+              bt.name, bt.short_description AS shortDescription,
+              ben.name AS englishName, ben.short_description AS englishShortDescription
        FROM banks b
        LEFT JOIN bank_translations bt ON bt.bank_id = b.id AND bt.locale = 'ar'
+       LEFT JOIN bank_translations ben ON ben.bank_id = b.id AND ben.locale = 'en'
        WHERE b.id = ? AND b.deleted_at IS NULL
        LIMIT 1`,
       [id]
@@ -93,8 +97,8 @@ export async function PUT(
           parsed.data.name,
           parsed.data.shortDescription,
           id,
-          parsed.data.name,
-          parsed.data.shortDescription,
+          parsed.data.englishName ?? parsed.data.name,
+          parsed.data.englishShortDescription ?? parsed.data.shortDescription,
         ]
       );
 

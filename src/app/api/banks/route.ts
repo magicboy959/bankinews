@@ -76,8 +76,8 @@ export async function POST(request: Request) {
           parsed.data.name,
           parsed.data.shortDescription,
           createdBankId,
-          parsed.data.name,
-          parsed.data.shortDescription,
+          parsed.data.englishName ?? parsed.data.name,
+          parsed.data.englishShortDescription ?? parsed.data.shortDescription,
         ]
       );
 

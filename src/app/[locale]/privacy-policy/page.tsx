@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "How Banki News collects, uses, protects, and manages personal information.",
 };
 
-const effectiveDate = "11 August 2026";
+const effectiveDate = "5 December 2026";
 
 export default async function PrivacyPolicyPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -18,15 +18,15 @@ export default async function PrivacyPolicyPage({ params }: { params: Promise<{ 
     ? [
         {
           title: "1. نطاق هذه السياسة",
-          content: "توضح هذه السياسة كيفية تعامل بنكي نيوز مع المعلومات عند زيارة موقعنا، الاشتراك في نشراتنا، إرسال تعليق أو رسالة، أو التفاعل مع خدماتنا على منصات التواصل الاجتماعي.",
+          content: "توضح هذه السياسة كيفية تعامل بنكي نيوز مع المعلومات عند زيارة موقعنا، الاشتراك في نشراتنا، إرسال تعليق أو رسالة، طلب حملة إعلانية، أو التفاعل مع خدماتنا على منصات التواصل الاجتماعي.",
         },
         {
           title: "2. المعلومات التي نجمعها",
-          content: "قد نجمع الاسم والبريد الإلكتروني عند الاشتراك، والمعلومات التي تقدمها في نماذج التواصل أو التعليقات، وبيانات تقنية محدودة مثل عنوان IP ونوع المتصفح والجهاز والصفحات التي تمت زيارتها وسجلات الأمان. لا نطلب كلمات المرور المصرفية أو أرقام البطاقات أو رموز التحقق البنكية.",
+          content: "قد نجمع الاسم والبريد الإلكتروني عند الاشتراك، ومعلومات المؤسسة وبيانات التواصل والمواد الإعلانية والرابط عند طلب حملة، والمعلومات التي تقدمها في نماذج التواصل أو التعليقات، وبيانات تقنية محدودة مثل نوع المتصفح والجهاز والصفحات التي تمت زيارتها وسجلات الأمان، وإجمالي مرات ظهور الإعلانات والنقرات عليها. لا نطلب كلمات المرور المصرفية أو أرقام البطاقات أو رموز التحقق البنكية.",
         },
         {
           title: "3. كيفية استخدام المعلومات",
-          content: "نستخدم المعلومات لتشغيل الموقع، إرسال النشرات التي طلبتها، الرد على الاستفسارات، إدارة التعليقات، قياس وتحسين الأداء، حماية الموقع من الاحتيال والإساءة، والوفاء بالالتزامات القانونية والتحريرية.",
+          content: "نستخدم المعلومات لتشغيل الموقع، إرسال النشرات التي طلبتها، مراجعة طلبات الإعلانات وإصدار عروض الأسعار والفواتير وتأكيد التحويلات، الرد على الاستفسارات، إدارة التعليقات، قياس وتحسين الأداء، حماية الموقع من الاحتيال والإساءة، والوفاء بالالتزامات القانونية والتحريرية.",
         },
         {
           title: "4. النشرات والتواصل التسويقي",
@@ -70,9 +70,9 @@ export default async function PrivacyPolicyPage({ params }: { params: Promise<{ 
         },
       ]
     : [
-        { title: "1. Scope", content: "This policy explains how Banki News handles information when you visit our website, subscribe to newsletters, submit a comment or message, or interact with our services on social platforms." },
-        { title: "2. Information we collect", content: "We may collect your name and email when you subscribe, information submitted through contact forms or comments, and limited technical data such as IP address, browser and device type, visited pages, and security logs. We do not ask for banking passwords, card numbers, or bank verification codes." },
-        { title: "3. How we use information", content: "We use information to operate the site, deliver requested newsletters, respond to inquiries, moderate comments, measure and improve performance, prevent fraud and abuse, and meet legal and editorial obligations." },
+        { title: "1. Scope", content: "This policy explains how Banki News handles information when you visit our website, subscribe to newsletters, submit a comment or message, request an advertising campaign, or interact with our services on social platforms." },
+        { title: "2. Information we collect", content: "We may collect your name and email when you subscribe; organization and contact details, advertising creative, and destination links when you request a campaign; information submitted through contact forms or comments; limited technical data such as browser and device type, visited pages, and security logs; and timestamped banner impression and click events used to produce aggregate campaign reports. Ad event records do not include personal identifiers. We do not ask for banking passwords, card numbers, or bank verification codes." },
+        { title: "3. How we use information", content: "We use information to operate the site, deliver requested newsletters, review advertising requests, issue quotes and invoices, confirm bank transfers, respond to inquiries, moderate comments, measure and improve performance, prevent fraud and abuse, and meet legal and editorial obligations." },
         { title: "4. Newsletters and marketing", content: "We send marketing communications only where we have a lawful basis. You can unsubscribe through the link in each email. We may retain a limited suppression record so you are not subscribed again without permission." },
         { title: "5. Cookies and analytics", content: "We use essential cookies for site operation and security and may use measurement tools to understand usage and improve content. Browser settings let you control cookies, although disabling essential cookies may affect functionality." },
         { title: "6. Facebook, Instagram, and social integrations", content: "Banki News administrative publishing tools use platform APIs to publish content to our official accounts. Access credentials and account identifiers are stored in a protected server environment and are not exposed to visitors. Platforms may provide operational data such as post identifiers, publishing status, and account names. Your use of those platforms is also governed by their own privacy policies." },
@@ -91,7 +91,7 @@ export default async function PrivacyPolicyPage({ params }: { params: Promise<{ 
         <p className="text-xs font-black uppercase tracking-[0.16em] text-[#005F73]">Banki News</p>
         <h1 className="mt-2 text-3xl font-black text-[var(--foreground)]">{isArabic ? "سياسة الخصوصية" : "Privacy Policy"}</h1>
         <p className="mt-2 text-sm text-[var(--text-muted)]">
-          {isArabic ? `تاريخ السريان: 11 أغسطس 2026` : `Effective date: ${effectiveDate}`}
+          {isArabic ? `تاريخ السريان: 5 ديسمبر 2026` : `Effective date: ${effectiveDate}`}
         </p>
       </header>
 

@@ -10,6 +10,7 @@ const links = [
   ["Publish Everywhere", "/admin/distribution"],
   ["Hero", "/admin/hero"],
   ["Marketing", "/admin/marketing"],
+  ["Advertising", "/admin/advertising"],
   ["Comments", "/admin/comments"],
   ["Banks", "/admin/banks"],
   ["Products", "/admin/products"],

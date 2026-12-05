@@ -8,12 +8,17 @@ type JobDetailRow = DbRow & {
   id: number;
   slug: string;
   title: string | null;
+  englishTitle: string | null;
   organization: string;
   location: string;
   employmentType: string;
+  englishOrganization: string;
+  englishLocation: string;
+  englishEmploymentType: string;
   applicationDeadline: string;
   officialApplicationUrl: string;
   description: string | null;
+  englishDescription: string | null;
 };
 
 export async function GET(
@@ -24,13 +29,15 @@ export async function GET(
 
   try {
     const rows = await dbQuery<JobDetailRow[]>(
-      `SELECT j.id, j.slug, j.organization, j.location,
-              j.employment_type AS employmentType,
+      `SELECT j.id, j.slug, jt.organization, jt.location, jt.employment_type AS employmentType,
+              jte.organization AS englishOrganization, jte.location AS englishLocation,
+              jte.employment_type AS englishEmploymentType,
               j.application_deadline AS applicationDeadline,
               j.official_application_url AS officialApplicationUrl,
-              jt.title, jt.description
+              jt.title, jt.description, jte.title AS englishTitle, jte.description AS englishDescription
        FROM jobs j
        LEFT JOIN job_translations jt ON jt.job_id = j.id AND jt.locale = 'ar'
+       LEFT JOIN job_translations jte ON jte.job_id = j.id AND jte.locale = 'en'
        WHERE j.id = ? AND j.deleted_at IS NULL
        LIMIT 1`,
       [id]
@@ -86,19 +93,29 @@ export async function PUT(
       }
 
       await execute(
-        `INSERT INTO job_translations (job_id, locale, title, description, created_at, updated_at)
-         VALUES (?, 'ar', ?, ?, NOW(), NOW()), (?, 'en', ?, ?, NOW(), NOW())
+        `INSERT INTO job_translations
+         (job_id, locale, title, description, organization, location, employment_type, created_at, updated_at)
+         VALUES (?, 'ar', ?, ?, ?, ?, ?, NOW(), NOW()), (?, 'en', ?, ?, ?, ?, ?, NOW(), NOW())
          ON DUPLICATE KEY UPDATE
            title = VALUES(title),
            description = VALUES(description),
+           organization = VALUES(organization),
+           location = VALUES(location),
+           employment_type = VALUES(employment_type),
            updated_at = NOW()`,
         [
           id,
           parsed.data.title,
           parsed.data.description,
+          parsed.data.organization,
+          parsed.data.location,
+          parsed.data.employmentType,
           id,
-          parsed.data.title,
-          parsed.data.description,
+          parsed.data.englishTitle,
+          parsed.data.englishDescription,
+          parsed.data.englishOrganization,
+          parsed.data.englishLocation,
+          parsed.data.englishEmploymentType,
         ]
       );
 

@@ -12,6 +12,8 @@ type ProductDetailRow = DbRow & {
   officialSourceUrl: string | null;
   name: string | null;
   description: string | null;
+  englishName: string | null;
+  englishDescription: string | null;
 };
 
 export async function GET(
@@ -23,9 +25,11 @@ export async function GET(
   try {
     const rows = await dbQuery<ProductDetailRow[]>(
       `SELECT p.id, p.slug, p.bank_id AS bankId, p.product_category AS category,
-              p.official_source_url AS officialSourceUrl, pt.name, pt.description
+              p.official_source_url AS officialSourceUrl, pt.name, pt.description,
+              pte.name AS englishName, pte.description AS englishDescription
        FROM products p
        LEFT JOIN product_translations pt ON pt.product_id = p.id AND pt.locale = 'ar'
+       LEFT JOIN product_translations pte ON pte.product_id = p.id AND pte.locale = 'en'
        WHERE p.id = ? AND p.deleted_at IS NULL
        LIMIT 1`,
       [id]
@@ -78,6 +82,7 @@ export async function PUT(
       }
 
       const shortDescription = parsed.data.description.slice(0, 900);
+      const englishShortDescription = parsed.data.englishDescription.slice(0, 900);
 
       await execute(
         `INSERT INTO product_translations
@@ -94,9 +99,9 @@ export async function PUT(
           shortDescription,
           parsed.data.description,
           id,
-          parsed.data.name,
-          shortDescription,
-          parsed.data.description,
+          parsed.data.englishName,
+          englishShortDescription,
+          parsed.data.englishDescription,
         ]
       );
 

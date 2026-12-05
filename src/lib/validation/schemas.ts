@@ -109,6 +109,8 @@ export const bankSchema = z.object({
   slug: z.string().min(2).max(120),
   name: z.string().min(2).max(180),
   shortDescription: z.string().min(10).max(800),
+  englishName: z.string().min(2).max(180).optional(),
+  englishShortDescription: z.string().min(10).max(800).optional(),
   officialWebsite: z.url().optional().nullable(),
   headquarters: z.string().max(255).optional().nullable(),
   swiftCode: z.string().max(40).optional().nullable(),
@@ -116,12 +118,22 @@ export const bankSchema = z.object({
 }).superRefine((bank, ctx) => {
   if (!bank.showOnWebsite) return;
 
+  if (!bank.englishName || !bank.englishShortDescription) {
+    ctx.addIssue({ code: "custom", path: ["englishName"], message: "English bank name and description are required before publishing" });
+  }
+  if (bank.englishShortDescription?.trim().toLowerCase() === bank.shortDescription.trim().toLowerCase()) {
+    ctx.addIssue({ code: "custom", path: ["englishShortDescription"], message: "Provide a separate English description before publishing" });
+  }
+
   if (!bank.officialWebsite || new URL(bank.officialWebsite).hostname.toLowerCase() === "example.com") {
     ctx.addIssue({ code: "custom", path: ["officialWebsite"], message: "A real official website is required before making a bank profile public" });
   }
 
   if (/\b(demo|sample|placeholder)\b/i.test(bank.shortDescription) || /تجريبي|توضيحي/.test(bank.shortDescription)) {
     ctx.addIssue({ code: "custom", path: ["shortDescription"], message: "Placeholder descriptions cannot be published" });
+  }
+  if (bank.englishShortDescription && /\b(demo|sample|placeholder)\b/i.test(bank.englishShortDescription)) {
+    ctx.addIssue({ code: "custom", path: ["englishShortDescription"], message: "Placeholder English descriptions cannot be published" });
   }
 });
 
@@ -131,7 +143,13 @@ export const productSchema = z.object({
   category: z.string().min(2).max(120),
   name: z.string().min(2).max(180),
   description: z.string().min(20).max(3000),
+  englishName: z.string().min(2).max(180),
+  englishDescription: z.string().min(20).max(3000),
   officialSourceUrl: z.url().optional().nullable(),
+}).superRefine((product, ctx) => {
+  if (product.description.trim().toLowerCase() === product.englishDescription.trim().toLowerCase()) {
+    ctx.addIssue({ code: "custom", path: ["englishDescription"], message: "Provide a separate English product description" });
+  }
 });
 
 export const exchangeRateSchema = z.object({
@@ -159,9 +177,18 @@ export const jobSchema = z.object({
   organization: z.string().min(2).max(255),
   location: z.string().min(2).max(180),
   employmentType: z.string().min(2).max(120),
+  englishTitle: z.string().min(2).max(255),
+  englishOrganization: z.string().min(2).max(255),
+  englishLocation: z.string().min(2).max(180),
+  englishEmploymentType: z.string().min(2).max(120),
   applicationDeadline: z.iso.date(),
   description: z.string().min(20),
+  englishDescription: z.string().min(20),
   officialApplicationUrl: z.url(),
+}).superRefine((job, ctx) => {
+  if (job.description.trim().toLowerCase() === job.englishDescription.trim().toLowerCase()) {
+    ctx.addIssue({ code: "custom", path: ["englishDescription"], message: "Provide a separate English job description" });
+  }
 });
 
 export const newsletterSchema = z.object({

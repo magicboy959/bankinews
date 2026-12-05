@@ -9,6 +9,7 @@ type ProductListItem = {
   category: string;
   bankName: string | null;
   name: string | null;
+  englishName: string | null;
   updatedAt: string;
 };
 
@@ -25,6 +26,8 @@ type ProductDetailItem = {
   officialSourceUrl: string | null;
   name: string | null;
   description: string | null;
+  englishName: string | null;
+  englishDescription: string | null;
 };
 
 type ProductFormState = {
@@ -33,6 +36,8 @@ type ProductFormState = {
   category: string;
   name: string;
   description: string;
+  englishName: string;
+  englishDescription: string;
   officialSourceUrl: string;
 };
 
@@ -52,6 +57,8 @@ const emptyForm: ProductFormState = {
   category: "",
   name: "",
   description: "",
+  englishName: "",
+  englishDescription: "",
   officialSourceUrl: "",
 };
 
@@ -99,6 +106,8 @@ export function ProductAdminManager({
       category: form.category.trim(),
       name: form.name.trim(),
       description: form.description.trim(),
+      englishName: form.englishName.trim(),
+      englishDescription: form.englishDescription.trim(),
       officialSourceUrl: form.officialSourceUrl.trim() || null,
     };
   }
@@ -171,6 +180,8 @@ export function ProductAdminManager({
       category: result.data.category,
       name: result.data.name ?? "",
       description: result.data.description ?? "",
+      englishName: result.data.englishName ?? "",
+      englishDescription: result.data.englishDescription ?? "",
       officialSourceUrl: result.data.officialSourceUrl ?? "",
     });
   }
@@ -259,13 +270,8 @@ export function ProductAdminManager({
             onChange={(e) => onChange(setCreateForm, "slug", e.target.value)}
             required
           />
-          <input
-            className="rounded border border-slate-300 px-3 py-2"
-            placeholder="Product name"
-            value={createForm.name}
-            onChange={(e) => onChange(setCreateForm, "name", e.target.value)}
-            required
-          />
+          <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic product name<input dir="rtl" className="rounded border border-slate-300 px-3 py-2" placeholder="Arabic product name" value={createForm.name} onChange={(e) => onChange(setCreateForm, "name", e.target.value)} required /></label>
+          <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English product name<input className="rounded border border-slate-300 px-3 py-2" placeholder="English product name" value={createForm.englishName} onChange={(e) => onChange(setCreateForm, "englishName", e.target.value)} required /></label>
           <select
             className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)]"
             value={createForm.bankId}
@@ -288,13 +294,7 @@ export function ProductAdminManager({
           />
         </div>
 
-        <textarea
-          className="mt-3 min-h-24 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]"
-          placeholder="Description"
-          value={createForm.description}
-          onChange={(e) => onChange(setCreateForm, "description", e.target.value)}
-          required
-        />
+        <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic description<textarea dir="rtl" className="min-h-32 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Arabic product details" value={createForm.description} onChange={(e) => onChange(setCreateForm, "description", e.target.value)} required /></label><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English description<textarea className="min-h-32 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English product details" value={createForm.englishDescription} onChange={(e) => onChange(setCreateForm, "englishDescription", e.target.value)} required /></label></div>
 
         <input
           className="mt-3 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]"
@@ -327,7 +327,7 @@ export function ProductAdminManager({
             {sortedRows.map((row) => (
               <tr key={row.id} className="border-t border-[var(--border)]">
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.id}</td>
-                <td className="px-3 py-2 text-[var(--foreground)]">{row.name ?? row.slug}</td>
+                <td className="px-3 py-2 text-[var(--foreground)]">{row.name ?? row.slug}<span className="block text-xs text-[var(--text-muted)]">{row.englishName ?? "English translation missing"}</span></td>
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.bankName ?? "-"}</td>
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.category}</td>
                 <td className="px-3 py-2">
@@ -373,13 +373,8 @@ export function ProductAdminManager({
               onChange={(e) => onChange(setEditForm, "slug", e.target.value)}
               required
             />
-            <input
-              className="rounded border border-slate-300 px-3 py-2"
-              placeholder="Product name"
-              value={editForm.name}
-              onChange={(e) => onChange(setEditForm, "name", e.target.value)}
-              required
-            />
+            <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic product name<input dir="rtl" className="rounded border border-slate-300 px-3 py-2" placeholder="Arabic product name" value={editForm.name} onChange={(e) => onChange(setEditForm, "name", e.target.value)} required /></label>
+            <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English product name<input className="rounded border border-slate-300 px-3 py-2" placeholder="English product name" value={editForm.englishName} onChange={(e) => onChange(setEditForm, "englishName", e.target.value)} required /></label>
             <select
               className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)]"
               value={editForm.bankId}
@@ -402,13 +397,7 @@ export function ProductAdminManager({
             />
           </div>
 
-          <textarea
-            className="mt-3 min-h-24 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]"
-            placeholder="Description"
-            value={editForm.description}
-            onChange={(e) => onChange(setEditForm, "description", e.target.value)}
-            required
-          />
+          <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic description<textarea dir="rtl" className="min-h-32 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Arabic product details" value={editForm.description} onChange={(e) => onChange(setEditForm, "description", e.target.value)} required /></label><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English description<textarea className="min-h-32 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English product details" value={editForm.englishDescription} onChange={(e) => onChange(setEditForm, "englishDescription", e.target.value)} required /></label></div>
 
           <input
             className="mt-3 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]"

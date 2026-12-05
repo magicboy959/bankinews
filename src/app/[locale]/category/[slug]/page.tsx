@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { isLocale, type Locale } from "@/lib/i18n/config";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { ArticleCardView } from "@/components/articles/article-card";
+import { DirectBannerAd } from "@/components/ads/direct-banner-ad";
 import {
   getCategoryBySlug,
   getPublishedArticlesByCategory,
@@ -75,6 +76,8 @@ export default async function CategoryPage({
           {safeLocale === "ar" ? `${total} مقال` : `${total} articles`}
         </p>
       </div>
+
+      <DirectBannerAd placement="category_page" locale={safeLocale} />
 
       {articles.length === 0 ? (
         <p className="text-[var(--text-subtle)]">

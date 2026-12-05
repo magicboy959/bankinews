@@ -39,6 +39,8 @@ export function SiteFooter({ locale, socialLinks = [] }: { locale: Locale; socia
           <ul className="mt-3 space-y-2 text-sm text-slate-300">
             <li><Link href={`/${locale}/about`} className="transition hover:text-cyan-300">{t.nav.about}</Link></li>
             <li><Link href={`/${locale}/contact`} className="transition hover:text-cyan-300">{t.nav.contact}</Link></li>
+            <li><Link href={`/${locale}/advertise`} className="transition hover:text-cyan-300">{locale === "ar" ? "اطلب إعلانا" : "Advertise with us"}</Link></li>
+            <li><Link href={`/${locale}/advertising-policy`} className="transition hover:text-cyan-300">{locale === "ar" ? "سياسة الإعلانات" : "Advertising Policy"}</Link></li>
             <li><Link href={`/${locale}/privacy-policy`} className="transition hover:text-cyan-300">{locale === "ar" ? "سياسة الخصوصية" : "Privacy Policy"}</Link></li>
             <li><Link href={`/${locale}/terms`} className="transition hover:text-cyan-300">{locale === "ar" ? "شروط الاستخدام" : "Terms of Use"}</Link></li>
             <li><Link href={`/${locale}/data-deletion`} className="transition hover:text-cyan-300">{locale === "ar" ? "حذف بيانات المستخدم" : "User Data Deletion"}</Link></li>

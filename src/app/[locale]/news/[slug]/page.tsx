@@ -8,6 +8,7 @@ import { ArticleContent } from "@/components/articles/article-content";
 import { ArticleCardView } from "@/components/articles/article-card";
 import { ArticleReaderExperience } from "@/components/articles/article-reader-experience";
 import { AdSenseUnit } from "@/components/ads/adsense-unit";
+import { DirectBannerAd } from "@/components/ads/direct-banner-ad";
 import { NewsletterForm } from "@/components/ui/newsletter-form";
 import { getYouTubeEmbedUrl } from "@/lib/media";
 import { buildArticleMetadata } from "@/lib/seo/metadata";
@@ -159,6 +160,8 @@ export default async function ArticlePage({
 
         <h1 className="article-headline text-3xl font-black text-[var(--foreground)]">{article.title}</h1>
         <p className="article-summary mt-3 text-lg text-slate-600 dark:text-slate-300">{article.summary}</p>
+
+        {canShowArticleAds ? <DirectBannerAd placement="article_top" locale={safeLocale} /> : null}
 
         {article.featuredImageUrl ? (
           <div className="article-featured-media mt-5 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]">
@@ -378,6 +381,7 @@ export default async function ArticlePage({
 
       <aside className="article-related">
         <h2 className="mb-4 text-xl font-black text-[var(--foreground)]">{t.labels.mostRead}</h2>
+        {canShowArticleAds ? <DirectBannerAd placement="article_sidebar" locale={safeLocale} /> : null}
         <div className="space-y-3">
           {related.map((card) => (
             <ArticleCardView key={card.id} locale={safeLocale} article={card} compact />

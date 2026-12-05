@@ -2,15 +2,25 @@ import { dbQuery } from "@/lib/db/query";
 import { isLocale, type Locale } from "@/lib/i18n/config";
 import { LanguageUnavailableNotice } from "@/components/ui/language-unavailable-notice";
 
+type JobRow = {
+  title: string;
+  description: string;
+  organization: string;
+  location: string;
+  employmentType: string;
+  applicationDeadline: string;
+};
+type CountRow = { count: number };
+
 export default async function JobsPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   const safeLocale: Locale = isLocale(locale) ? locale : "ar";
 
-  let jobs: any[] = [];
+  let jobs: JobRow[] = [];
   let arabicJobCount = 0;
   try {
-    jobs = await dbQuery<any[]>(
-      `SELECT j.organization, j.location, j.employment_type AS employmentType,
+    jobs = await dbQuery<JobRow[]>(
+      `SELECT jt.organization, jt.location, jt.employment_type AS employmentType,
               j.application_deadline AS applicationDeadline,
               jt.title, jt.description
        FROM jobs j
@@ -21,7 +31,7 @@ export default async function JobsPage({ params }: { params: Promise<{ locale: s
     );
 
     if (safeLocale === "en") {
-      const arabicRows = await dbQuery<Array<{ count: number }>>(
+      const arabicRows = await dbQuery<CountRow[]>(
         `SELECT COUNT(*) AS count
          FROM jobs j
          JOIN job_translations jt ON jt.job_id = j.id AND jt.locale = 'ar'

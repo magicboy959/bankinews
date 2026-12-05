@@ -9,6 +9,8 @@ type BankListItem = {
   name: string;
   headquarters: string | null;
   swiftCode: string | null;
+  englishName: string | null;
+  englishShortDescription: string | null;
   showOnWebsite: number | boolean;
   officialWebsite: string | null;
   shortDescription: string | null;
@@ -21,6 +23,8 @@ type BankDetailItem = {
   slug: string;
   name: string | null;
   shortDescription: string | null;
+  englishName: string | null;
+  englishShortDescription: string | null;
   officialWebsite: string | null;
   headquarters: string | null;
   swiftCode: string | null;
@@ -31,6 +35,8 @@ type BankFormState = {
   slug: string;
   name: string;
   shortDescription: string;
+  englishName: string;
+  englishShortDescription: string;
   officialWebsite: string;
   headquarters: string;
   swiftCode: string;
@@ -51,6 +57,8 @@ const emptyForm: BankFormState = {
   slug: "",
   name: "",
   shortDescription: "",
+  englishName: "",
+  englishShortDescription: "",
   officialWebsite: "",
   headquarters: "",
   swiftCode: "",
@@ -60,6 +68,7 @@ const emptyForm: BankFormState = {
 function profileReadiness(row: BankListItem): { ready: boolean; label: string } {
   if (!row.officialWebsite || row.officialWebsite.includes("example.com")) return { ready: false, label: "Needs official website" };
   if (!row.shortDescription || row.shortDescription.length < 100) return { ready: false, label: "Needs fuller description" };
+  if (!row.englishName || !row.englishShortDescription || row.englishShortDescription.length < 100) return { ready: false, label: "Needs English translation" };
   if (!row.lastUpdatedDate) return { ready: false, label: "Needs review date" };
   const reviewedAt = new Date(row.lastUpdatedDate);
   const staleBefore = new Date();
@@ -104,6 +113,8 @@ export function BankAdminManager({ initialRows }: { initialRows: BankListItem[] 
       slug: form.slug.trim(),
       name: form.name.trim(),
       shortDescription: form.shortDescription.trim(),
+      englishName: form.englishName.trim(),
+      englishShortDescription: form.englishShortDescription.trim(),
       officialWebsite: form.officialWebsite.trim() || null,
       headquarters: form.headquarters.trim() || null,
       swiftCode: form.swiftCode.trim() || null,
@@ -177,6 +188,8 @@ export function BankAdminManager({ initialRows }: { initialRows: BankListItem[] 
       slug: result.data.slug,
       name: result.data.name ?? "",
       shortDescription: result.data.shortDescription ?? "",
+      englishName: result.data.englishName ?? "",
+      englishShortDescription: result.data.englishShortDescription ?? "",
       officialWebsite: result.data.officialWebsite ?? "",
       headquarters: result.data.headquarters ?? "",
       swiftCode: result.data.swiftCode ?? "",
@@ -261,12 +274,13 @@ export function BankAdminManager({ initialRows }: { initialRows: BankListItem[] 
         </div>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Slug" value={createForm.slug} onChange={(e) => onChange(setCreateForm, "slug", e.target.value)} required />
-          <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Name" value={createForm.name} onChange={(e) => onChange(setCreateForm, "name", e.target.value)} required />
+          <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic name<input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" dir="rtl" placeholder="Arabic bank name" value={createForm.name} onChange={(e) => onChange(setCreateForm, "name", e.target.value)} required /></label>
+          <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English name<input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English bank name" value={createForm.englishName} onChange={(e) => onChange(setCreateForm, "englishName", e.target.value)} required /></label>
           <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Official website (optional)" value={createForm.officialWebsite} onChange={(e) => onChange(setCreateForm, "officialWebsite", e.target.value)} />
           <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Headquarters (optional)" value={createForm.headquarters} onChange={(e) => onChange(setCreateForm, "headquarters", e.target.value)} />
           <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="SWIFT code (optional)" value={createForm.swiftCode} onChange={(e) => onChange(setCreateForm, "swiftCode", e.target.value)} />
         </div>
-        <textarea className="mt-3 min-h-24 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Short description" value={createForm.shortDescription} onChange={(e) => onChange(setCreateForm, "shortDescription", e.target.value)} required />
+        <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic description<textarea dir="rtl" className="min-h-24 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Arabic short description" value={createForm.shortDescription} onChange={(e) => onChange(setCreateForm, "shortDescription", e.target.value)} required /></label><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English description<textarea className="min-h-24 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English short description" value={createForm.englishShortDescription} onChange={(e) => onChange(setCreateForm, "englishShortDescription", e.target.value)} required /></label></div>
         <label className="mt-3 flex items-center gap-2 text-sm text-[var(--text-muted)]">
           <input type="checkbox" checked={createForm.showOnWebsite} onChange={(e) => onChange(setCreateForm, "showOnWebsite", e.target.checked)} />
           <span>Show on website</span>
@@ -295,7 +309,7 @@ export function BankAdminManager({ initialRows }: { initialRows: BankListItem[] 
             {sortedRows.map((row) => (
               <tr key={row.id} className="border-t border-[var(--border)]">
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.id}</td>
-                <td className="px-3 py-2 text-[var(--foreground)]">{row.name}</td>
+                <td className="px-3 py-2 text-[var(--foreground)]">{row.name}<span className="block text-xs text-[var(--text-muted)]">{row.englishName ?? "English translation missing"}</span></td>
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.slug}</td>
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.headquarters ?? "-"}</td>
                 <td className="px-3 py-2 text-[var(--text-muted)]">{row.swiftCode ?? "-"}</td>
@@ -329,12 +343,13 @@ export function BankAdminManager({ initialRows }: { initialRows: BankListItem[] 
 
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Slug" value={editForm.slug} onChange={(e) => onChange(setEditForm, "slug", e.target.value)} required />
-            <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Name" value={editForm.name} onChange={(e) => onChange(setEditForm, "name", e.target.value)} required />
+            <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic name<input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" dir="rtl" placeholder="Arabic bank name" value={editForm.name} onChange={(e) => onChange(setEditForm, "name", e.target.value)} required /></label>
+            <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English name<input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English bank name" value={editForm.englishName} onChange={(e) => onChange(setEditForm, "englishName", e.target.value)} required /></label>
             <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Official website (optional)" value={editForm.officialWebsite} onChange={(e) => onChange(setEditForm, "officialWebsite", e.target.value)} />
             <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Headquarters (optional)" value={editForm.headquarters} onChange={(e) => onChange(setEditForm, "headquarters", e.target.value)} />
             <input className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="SWIFT code (optional)" value={editForm.swiftCode} onChange={(e) => onChange(setEditForm, "swiftCode", e.target.value)} />
           </div>
-          <textarea className="mt-3 min-h-24 w-full rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Short description" value={editForm.shortDescription} onChange={(e) => onChange(setEditForm, "shortDescription", e.target.value)} required />
+          <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">Arabic description<textarea dir="rtl" className="min-h-24 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="Arabic short description" value={editForm.shortDescription} onChange={(e) => onChange(setEditForm, "shortDescription", e.target.value)} required /></label><label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">English description<textarea className="min-h-24 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[var(--foreground)] placeholder:text-[var(--text-subtle)]" placeholder="English short description" value={editForm.englishShortDescription} onChange={(e) => onChange(setEditForm, "englishShortDescription", e.target.value)} required /></label></div>
           <label className="mt-3 flex items-center gap-2 text-sm text-[var(--text-muted)]">
             <input type="checkbox" checked={editForm.showOnWebsite} onChange={(e) => onChange(setEditForm, "showOnWebsite", e.target.checked)} />
             <span>Show on website</span>
