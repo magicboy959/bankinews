@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { RichTextEditor, hasRichTextContent } from "./rich-text-editor";
 import { getMarketingTemplate, marketingTemplates, type MarketingTemplateKey } from "@/lib/marketing-templates";
 
@@ -11,7 +12,7 @@ type CampaignItem = {
   htmlContent: string;
   textContent: string | null;
   scheduledAt: string | null;
-  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
+  status: "draft" | "generating" | "ready_for_review" | "approved" | "scheduled" | "sending" | "sent" | "partially_failed" | "failed" | "cancelled";
   recipientCount: number;
   sentCount: number;
   failedCount: number;
@@ -184,11 +185,14 @@ export function MarketingCampaignManager({
   }
 
   async function sendCampaign(id: number) {
+    if (!window.confirm(`Send this campaign to confirmed, eligible subscribers? Delivery runs in batches. This does not guarantee inbox delivery.`)) return;
     setError(null);
     setSendingId(id);
 
     const response = await fetch(`/api/admin/marketing-campaigns/${id}/send`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmLargeSend: true }),
     });
 
     const result = await parseResponse<{ id: number; status: string; recipientCount: number; sentCount: number; failedCount: number }>(response);
@@ -340,14 +344,14 @@ export function MarketingCampaignManager({
           />
           <label className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
             <input type="checkbox" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
-            Send immediately to all active subscribers
+            Submit this draft for admin approval before delivery
           </label>
           <button
             type="submit"
             disabled={submitting}
             className="rounded bg-[#0A2342] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
           >
-            {submitting ? "Saving..." : sendNow ? "Create and Send" : scheduleAt ? "Schedule Campaign" : "Create Draft"}
+            {submitting ? "Saving..." : sendNow || scheduleAt ? "Submit for Review" : "Create Draft"}
           </button>
         </form>
       </section>
@@ -390,14 +394,15 @@ export function MarketingCampaignManager({
                     >
                       {loadingStatsId === campaign.id ? "Loading..." : expandedCampaignId === campaign.id ? "Hide stats" : "Stats"}
                     </button>
-                    <button
+                    {["draft", "ready_for_review"].includes(campaign.status) ? <Link href="/admin/newsletters" className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">Review campaign</Link> : null}
+                    {["approved", "sending", "partially_failed"].includes(campaign.status) ? <button
                       type="button"
                       className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-60"
                       onClick={() => sendCampaign(campaign.id)}
-                      disabled={sendingId === campaign.id || campaign.status === "sending" || campaign.status === "sent"}
+                      disabled={sendingId === campaign.id}
                     >
-                      {sendingId === campaign.id ? "Sending..." : campaign.status === "sent" ? "Sent" : "Send"}
-                    </button>
+                      {sendingId === campaign.id ? "Sending..." : campaign.status === "sending" ? "Continue batch" : campaign.status === "partially_failed" ? "Retry failed" : "Send approved"}
+                    </button> : null}
                   </div>
                 </div>
 

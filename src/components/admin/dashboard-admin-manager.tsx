@@ -99,7 +99,10 @@ type SubscriberItem = {
   name: string | null;
   email: string;
   preferredLanguage: "ar" | "en";
+  frequency: "daily" | "weekly";
+  breakingAlertsEnabled: number;
   status: "pending" | "active" | "unsubscribed";
+  confirmedAt: string | null;
   createdAt: string;
 };
 
@@ -2219,16 +2222,17 @@ export function DashboardAdminManager({
               <div key={item.id} className="grid grid-cols-1 gap-2 rounded border border-slate-100 p-2 md:grid-cols-[1fr_auto_auto] md:items-center">
                 <div>
                   <p className="text-sm font-semibold text-[var(--foreground)]">{item.name || "Unnamed"}</p>
-                  <p className="text-xs text-[var(--text-muted)]">{item.email} • {item.preferredLanguage.toUpperCase()}</p>
+                  <p className="text-xs text-[var(--text-muted)]">{item.email} • {item.preferredLanguage.toUpperCase()} • {item.frequency} • {item.confirmedAt ? "confirmed" : "not confirmed"}{item.breakingAlertsEnabled ? " • breaking alerts" : ""}</p>
                 </div>
                 <select
                   value={item.status}
                   onChange={(e) => setSubscribers((prev) => prev.map((row) => (row.id === item.id ? { ...row, status: e.target.value as SubscriberItem["status"] } : row)))}
                   className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm text-[var(--foreground)]"
                 >
-                  <option value="pending">pending</option>
-                  <option value="active">active</option>
-                  <option value="unsubscribed">unsubscribed</option>
+                  {item.status === "pending" ? <option value="pending">pending · confirmation needed</option> : null}
+                  {item.status === "active" ? <option value="active">active · confirmed</option> : null}
+                  {item.status === "unsubscribed" ? <option value="unsubscribed">unsubscribed · suppressed</option> : null}
+                  {item.status !== "unsubscribed" ? <option value="unsubscribed">unsubscribed · suppress</option> : null}
                 </select>
                 <button
                   type="button"

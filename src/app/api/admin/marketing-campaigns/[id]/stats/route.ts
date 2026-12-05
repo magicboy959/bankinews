@@ -6,7 +6,7 @@ import { requireRole } from "@/lib/auth/guard";
 type CampaignStatsRow = DbRow & {
   id: number;
   subject: string;
-  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
+  status: "draft" | "generating" | "ready_for_review" | "approved" | "scheduled" | "sending" | "sent" | "partially_failed" | "failed" | "cancelled";
   recipientCount: number;
   sentCount: number;
   failedCount: number;

@@ -18,14 +18,13 @@ export async function GET(request: Request) {
     const rows = await dbQuery<DueCampaignRow[]>(
       `SELECT id
        FROM marketing_campaigns
-       WHERE status = 'scheduled'
-         AND scheduled_at IS NOT NULL
-         AND scheduled_at <= NOW()
+       WHERE (status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW())
+          OR status = 'sending'
        ORDER BY scheduled_at ASC, id ASC
-       LIMIT 20`
+       LIMIT 1`
     );
 
-    const results: Array<{ id: number; status: string; sentCount: number; failedCount: number }> = [];
+    const results: Array<{ id: number; status: string; acceptedCount: number; failedCount: number }> = [];
 
     for (const row of rows) {
       const result = await sendStoredMarketingCampaign(row.id);
@@ -33,7 +32,7 @@ export async function GET(request: Request) {
         results.push({
           id: result.data.id,
           status: result.data.status,
-          sentCount: result.data.sentCount,
+          acceptedCount: result.data.acceptedCount,
           failedCount: result.data.failedCount,
         });
       }

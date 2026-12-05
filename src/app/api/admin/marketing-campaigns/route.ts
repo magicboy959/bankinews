@@ -2,7 +2,6 @@ import type { DbRow } from "@/lib/db/pool";
 import { dbInsert, dbQuery } from "@/lib/db/query";
 import { badRequest, created, forbidden, ok, serverError } from "@/lib/http";
 import { requireRole } from "@/lib/auth/guard";
-import { sendStoredMarketingCampaign } from "@/lib/marketing-campaigns";
 
 type CampaignRow = DbRow & {
   id: number;
@@ -10,7 +9,7 @@ type CampaignRow = DbRow & {
   htmlContent: string;
   textContent: string | null;
   scheduledAt: string | null;
-  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
+  status: "draft" | "generating" | "ready_for_review" | "approved" | "scheduled" | "sending" | "sent" | "partially_failed" | "failed" | "cancelled";
   recipientCount: number;
   sentCount: number;
   failedCount: number;
@@ -93,7 +92,7 @@ export async function POST(request: Request) {
       return badRequest("scheduleAt must be a valid date and time");
     }
 
-    const initialStatus = sendNow ? "draft" : hasScheduleAt ? "scheduled" : "draft";
+    const initialStatus = sendNow || hasScheduleAt ? "ready_for_review" : "draft";
     const scheduledAtValue = sendNow ? null : hasScheduleAt ? parsedScheduleAt!.toISOString().slice(0, 19).replace("T", " ") : null;
 
     const campaignId = await dbInsert(
@@ -111,16 +110,7 @@ export async function POST(request: Request) {
       ]
     );
 
-    if (!sendNow) {
-      return created({ id: campaignId, status: initialStatus });
-    }
-
-    const sendResult = await sendStoredMarketingCampaign(campaignId);
-    if (!sendResult.ok) {
-      return sendResult.error;
-    }
-
-    return created(sendResult.data);
+    return created({ id: campaignId, status: initialStatus, scheduledAt: scheduledAtValue });
   } catch {
     return serverError("Unable to create campaign");
   }

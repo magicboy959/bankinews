@@ -10,7 +10,7 @@ type CampaignRow = DbRow & {
   htmlContent: string;
   textContent: string | null;
   scheduledAt: string | null;
-  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
+  status: "draft" | "generating" | "ready_for_review" | "approved" | "scheduled" | "sending" | "sent" | "partially_failed" | "failed" | "cancelled";
   recipientCount: number;
   sentCount: number;
   failedCount: number;

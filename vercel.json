@@ -11,7 +11,7 @@
   "crons": [
     {
       "path": "/api/cron/marketing-campaigns/send-due",
-      "schedule": "0 9 * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/advertising/send-completion-reports",
@@ -24,6 +24,10 @@
     {
       "path": "/api/cron/banki-ai",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/newsletter",
+      "schedule": "*/30 * * * *"
     }
   ]
 }

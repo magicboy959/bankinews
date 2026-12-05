@@ -56,7 +56,10 @@ type SubscriberRow = DbRow & {
   name: string | null;
   email: string;
   preferredLanguage: "ar" | "en";
+  frequency: "daily" | "weekly";
+  breakingAlertsEnabled: number;
   status: "pending" | "active" | "unsubscribed";
+  confirmedAt: string | null;
   createdAt: string;
 };
 
@@ -241,9 +244,9 @@ export default async function AdminOverviewPage({
      );
      const subscribers = await query<SubscriberRow[]>(
       `SELECT id, name, email,
-              preferred_language AS preferredLanguage,
-              status,
-              created_at AS createdAt
+              preferred_language AS preferredLanguage, frequency,
+              breaking_alerts_enabled AS breakingAlertsEnabled, status,
+              confirmed_at AS confirmedAt, created_at AS createdAt
        FROM newsletter_subscribers
        ORDER BY created_at DESC
        LIMIT 120`

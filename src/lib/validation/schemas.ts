@@ -193,8 +193,11 @@ export const jobSchema = z.object({
 
 export const newsletterSchema = z.object({
   name: z.string().max(120).optional(),
-  email: z.email(),
+  email: z.email().max(255),
   preferredLanguage: z.enum(["ar", "en"]),
+  frequency: z.enum(["daily", "weekly"]).default("daily"),
+  categoryIds: z.array(z.number().int().positive()).max(10).default([]),
+  breakingAlertsEnabled: z.boolean().default(false),
   consent: z.literal(true),
 });
 

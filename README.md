@@ -178,6 +178,20 @@ WhatsApp Channel updates use a manual copy/open handoff because Meta's official 
 - All five advertiser-facing placements are open in USD, SDG, AED, and EGP. Daily rates currently remain unset, so the form accepts requests and tells advertisers the estimate will follow after review; staff set the rates in the dashboard and issue the final manual quote. No online payment gateway is configured. The current CI workflow runs ESLint, unit tests, TypeScript checks, applies migrations to a temporary MySQL database, and builds the app.
 - Configure SMTP with `EMAIL_OUTGOING_HOST`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, and `EMAIL_FROM` to deliver invoice and payment confirmation emails. Staff can retry failed messages from the campaign admin screen.
 
+## Banki Daily Newsletter
+
+- Run `npm run db:migrate` to apply `sql/028_newsletter_daily_digest.sql`. The migration extends the existing MySQL newsletter and campaign tables; this project does not use Prisma.
+- Public signups are pending until the subscriber follows a signed, expiring email confirmation link. The API does not expose confirmation tokens or whether an address is already subscribed. Requests are limited by a hashed client address.
+- The signup form is available in the footer and at `/ar/newsletter` or `/en/newsletter`. Subscribers can select Arabic or English, daily or weekly frequency, topics, and separately opt in to breaking alerts.
+- Admin → **Newsletters** shows subscriber and delivery status, manages bilingual categories, configures generation schedules, edits and previews drafts, approves campaigns, and queues delivery in batches. Daily and weekly draft generation only selects published, recently source-verified articles. Sensitive Banki AI risk records are excluded unless the risk level is medium and a human approval exists. Original article headlines and links are retained in campaign snapshots.
+- Scheduled generation is off by default. To enable it, configure the OpenAI key, SMTP variables, `NEWSLETTER_BASE_URL`, `NEWSLETTER_TOKEN_SECRET` (or a strong `AUTH_SECRET`), `NEWSLETTER_WEBHOOK_SECRET`, and `CRON_SECRET`; then enable automatic generation in the dashboard. The newsletter cron creates review drafts only. Automatic campaign sending stays disabled; an administrator must approve and explicitly send or schedule each campaign.
+- Email delivery currently supports the existing SMTP/Nodemailer adapter. A successful SMTP submission is recorded as **accepted**, not delivered. Delivery, bounce, and complaint statuses require a provider webhook at `/api/webhooks/newsletter` authenticated with `Authorization: Bearer $NEWSLETTER_WEBHOOK_SECRET`. The webhook event schema is provider-neutral; wire the provider's signature verification before production if the provider uses signed webhook requests.
+- Every send uses a unique campaign/subscriber delivery record, checks confirmation and suppression state immediately before sending, includes unsubscribe and preference links, sends one-click unsubscribe headers, and retries temporary failures up to three attempts. Campaigns larger than 100 recipients require an explicit confirmation; the configured recipient cap also applies.
+- Opening rates use image-pixel tracking and may be blocked or proxied by email clients. They are estimates, not proof of a human open or inbox placement.
+- Test delivery from Admin → Settings → SMTP diagnostics before enabling signup campaigns. Do not claim delivery is operational until SMTP is configured and a test message has actually arrived.
+
+The legacy Admin → Marketing campaign editor remains available. New drafts are held for review; sending is permitted only after administrator approval.
+
 ## Recommended Next Enhancements
 
 - Add database-backed integration tests for advertiser ordering, editorial publishing, and campaign delivery.

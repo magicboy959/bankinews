@@ -5,6 +5,7 @@ type SendEmailInput = {
   subject: string;
   html: string;
   text: string;
+  headers?: Record<string, string>;
 };
 
 function getMailerConfig() {
@@ -13,13 +14,19 @@ function getMailerConfig() {
   const secure = (process.env.EMAIL_OUTGOING_SSL ?? "true").trim().toLowerCase() === "true";
   const user = process.env.EMAIL_USERNAME?.trim();
   const pass = process.env.EMAIL_PASSWORD?.trim();
-  const from = process.env.EMAIL_FROM?.trim() || user;
+  const fromAddress = process.env.EMAIL_FROM_ADDRESS?.trim() || process.env.EMAIL_FROM?.trim() || user;
+  const fromName = process.env.EMAIL_FROM_NAME?.trim() || "Banki News";
+  const replyTo = process.env.EMAIL_REPLY_TO?.trim() || null;
 
-  if (!host || !user || !pass || !from) {
+  if ((process.env.EMAIL_PROVIDER?.trim() && process.env.EMAIL_PROVIDER.trim() !== "smtp") || !host || !user || !pass || !fromAddress) {
     return null;
   }
 
-  return { host, port, secure, user, pass, from };
+  return { host, port, secure, user, pass, fromAddress, fromName, replyTo };
+}
+
+export function isSmtpConfigured() {
+  return getMailerConfig() !== null;
 }
 
 export async function sendSmtpEmail(input: SendEmailInput) {
@@ -38,13 +45,20 @@ export async function sendSmtpEmail(input: SendEmailInput) {
     },
   });
 
-  await transporter.sendMail({
-    from: config.from,
+  const info = await transporter.sendMail({
+    from: { name: config.fromName, address: config.fromAddress },
     to: input.to,
+    replyTo: config.replyTo ?? undefined,
     subject: input.subject,
     html: input.html,
     text: input.text,
+    headers: input.headers,
   });
 
-  return { sent: true as const };
+  return {
+    sent: true as const,
+    provider: "smtp" as const,
+    accepted: true as const,
+    messageId: info.messageId || null,
+  };
 }
