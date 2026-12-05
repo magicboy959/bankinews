@@ -63,8 +63,12 @@ export function NewsletterSubscribersManager() {
   async function bulkAction(action: string, all = false) {
     if (!all && selected.length === 0) return;
     const isUnsubscribe = action.includes("unsubscribe");
+    const isForce = action.includes("force_activate");
     const targetText = all ? "every pending subscriber" : `${selected.length} selected subscriber(s)`;
-    if (!window.confirm(`${isUnsubscribe ? "Unsubscribe" : "Activate confirmed"} ${targetText}?`)) return;
+    const confirmation = isForce
+      ? `Force activate ${targetText}? This bypasses email address confirmation. Continue only for people whose signup consent is recorded.`
+      : `${isUnsubscribe ? "Unsubscribe" : "Activate confirmed"} ${targetText}?`;
+    if (!window.confirm(confirmation)) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await fetch("/api/admin/newsletter-subscribers/bulk", {
@@ -72,10 +76,10 @@ export function NewsletterSubscribersManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...(all ? {} : { ids: selected }) }),
       });
-      const result = await response.json() as ApiResult<{ updated: number; skippedUnconfirmed?: number; skipped?: number }>;
+      const result = await response.json() as ApiResult<{ updated: number; skippedUnconfirmed?: number; skipped?: number; forced?: boolean }>;
       if (!response.ok || !result.ok || !result.data) throw new Error(result.error?.message ?? "Bulk update failed.");
       const skipped = result.data.skippedUnconfirmed ?? result.data.skipped ?? 0;
-      setMessage(`${result.data.updated} subscriber(s) updated${skipped ? `; ${skipped} left unchanged` : ""}.`);
+      setMessage(`${result.data.updated} subscriber(s) updated${skipped ? `; ${skipped} left unchanged` : ""}${result.data.forced ? ". Admin override recorded in the audit log." : "."}`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Bulk update failed.");
@@ -88,7 +92,7 @@ export function NewsletterSubscribersManager() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-black text-[var(--foreground)]">Newsletter Subscribers</h1>
-        <p className="mt-2 text-sm text-[var(--text-muted)]">Review subscriber status and manage pending requests in bulk. Unconfirmed subscribers cannot be activated; they must complete double opt-in first.</p>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">Review subscriber status and manage pending requests in bulk. Force activation bypasses email confirmation, requires recorded signup consent, and is written to the admin audit log.</p>
       </header>
 
       {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -115,9 +119,11 @@ export function NewsletterSubscribersManager() {
 
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
           <button type="button" onClick={() => void bulkAction("activate_selected")} disabled={busy || selectedPendingCount === 0} className="rounded bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Activate selected confirmed ({selectedPendingCount})</button>
+          <button type="button" onClick={() => void bulkAction("force_activate_selected")} disabled={busy || selectedPendingCount === 0} className="rounded border border-amber-700 px-3 py-2 text-sm font-bold text-amber-900 disabled:opacity-50">Force activate selected ({selectedPendingCount})</button>
           <button type="button" onClick={() => void bulkAction("unsubscribe_selected")} disabled={busy || selected.length === 0} className="rounded bg-rose-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Unsubscribe selected</button>
           <span className="mx-1 hidden border-l border-[var(--border)] sm:block" />
           <button type="button" onClick={() => void bulkAction("activate_all_pending", true)} disabled={busy || pendingCount === 0} className="rounded border border-emerald-700 px-3 py-2 text-sm font-bold text-emerald-800 disabled:opacity-50">Activate all confirmed pending</button>
+          <button type="button" onClick={() => void bulkAction("force_activate_all_pending", true)} disabled={busy || pendingCount === 0} className="rounded border border-amber-700 px-3 py-2 text-sm font-bold text-amber-900 disabled:opacity-50">Force activate all pending ({pendingCount})</button>
           <button type="button" onClick={() => void bulkAction("unsubscribe_all_pending", true)} disabled={busy || pendingCount === 0} className="rounded border border-rose-700 px-3 py-2 text-sm font-bold text-rose-800 disabled:opacity-50">Unsubscribe all pending ({pendingCount})</button>
         </div>
         <p className="mt-2 text-xs text-[var(--text-muted)]">Bulk “all pending” actions apply to the full database, including subscribers outside this displayed list. Unsubscribe adds suppression records so those addresses cannot receive future campaigns.</p>
