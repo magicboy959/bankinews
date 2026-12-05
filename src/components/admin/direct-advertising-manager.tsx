@@ -48,7 +48,7 @@ function displayDate(value: string) {
   return new Date(value).toLocaleDateString();
 }
 
-export function DirectAdvertisingManager({ orders, ads, rates, reportRange }: { orders: AdOrder[]; ads: ServedAd[]; rates: PlacementRate[]; reportRange: AdReportRange }) {
+export function DirectAdvertisingManager({ orders, ads, rates, reportRange, canDeleteRequests }: { orders: AdOrder[]; ads: ServedAd[]; rates: PlacementRate[]; reportRange: AdReportRange; canDeleteRequests: boolean }) {
   const router = useRouter();
   const [values, setValues] = useState<Record<number, { amount: string; currency: string; invoiceReference: string; paymentReference: string; paymentInstructions: string }>>({});
   const [rateValues, setRateValues] = useState<Record<string, { pricePerDay: string; currency: string; maxConcurrent: string; enabled: boolean }>>({});
@@ -148,6 +148,7 @@ export function DirectAdvertisingManager({ orders, ads, rates, reportRange }: { 
             <label className="grid min-w-full gap-1 text-[11px] font-bold">Bank transfer instructions<textarea className={inputClass} rows={3} value={fields.paymentInstructions} onChange={(event) => setField(order, "paymentInstructions", event.target.value)} placeholder="Bank, beneficiary, account/IBAN, transfer reference..." /></label>
             <button type="button" disabled={workingId === `order-${order.id}`} onClick={() => void act(`order-${order.id}`, { action: "quote", orderId: order.id, amount: Number(fields.amount), currency: fields.currency, invoiceReference: fields.invoiceReference, paymentInstructions: fields.paymentInstructions })} className="rounded bg-[#0A2342] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{workingId === `order-${order.id}` ? "Sending…" : "Issue quote & email invoice"}</button>
             <button type="button" disabled={workingId === `order-${order.id}`} onClick={() => void act(`order-${order.id}`, { action: "reject", orderId: order.id })} className="rounded border border-red-200 px-3 py-2 text-xs font-bold text-red-700">Reject</button>
+            {canDeleteRequests ? <button type="button" disabled={workingId === `order-${order.id}`} onClick={() => { if (window.confirm(`Delete submitted request #${order.id} from ${order.companyName}? This cannot be undone.`)) void act(`order-${order.id}`, { action: "delete_request", orderId: order.id }); }} className="rounded border border-red-700 px-3 py-2 text-xs font-bold text-red-900 disabled:opacity-60">Delete request</button> : null}
           </div> : null}
           {order.status === "awaiting_payment" ? <div className="mt-4 flex flex-wrap items-end gap-2">
             <p className="mr-2 text-sm font-bold">Invoice {order.invoiceReference} · {order.quoteAmount} {order.quoteCurrency} · Email {order.invoiceDeliveryStatus}{order.invoiceSentAt ? ` at ${new Date(order.invoiceSentAt).toLocaleString()}` : ""}</p>

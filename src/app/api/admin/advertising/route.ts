@@ -23,6 +23,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rotate_report_link"), orderId: z.number().int().positive() }),
   z.object({ action: z.literal("mark_paid"), orderId: z.number().int().positive(), paymentReference: z.string().trim().min(2).max(255) }),
   z.object({ action: z.literal("reject"), orderId: z.number().int().positive() }),
+  z.object({ action: z.literal("delete_request"), orderId: z.number().int().positive() }),
   z.object({ action: z.literal("pause"), adId: z.number().int().positive() }),
   z.object({ action: z.literal("resume"), adId: z.number().int().positive() }),
 ]);
@@ -105,6 +106,33 @@ export async function POST(request: Request) {
 
   try {
     const action = parsed.data;
+    if (action.action === "delete_request") {
+      const administrator = await requireRole("administrator");
+      if (!administrator) return forbidden("Administrator access required to delete advertiser requests.");
+      const result = await dbTransaction(async ({ query, execute }) => {
+        const rows = await query<{ id: number; status: string; advertisementId: number | null }[]>(
+          `SELECT id, status, advertisement_id AS advertisementId
+           FROM advertising_orders WHERE id = ? LIMIT 1 FOR UPDATE`,
+          [action.orderId]
+        );
+        const order = rows[0];
+        if (!order) return "missing" as const;
+        if (order.status !== "pending_review" || order.advertisementId !== null) return "not_deletable" as const;
+        await execute(
+          `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, previous_status, new_status, metadata, created_at)
+           VALUES (?, 'advertising_order_deleted', 'advertising_orders', ?, ?, 'deleted', JSON_OBJECT('reason', 'admin_request_cleanup'), NOW())`,
+          [administrator.id, order.id, order.status]
+        );
+        const deleted = await execute(
+          `DELETE FROM advertising_orders WHERE id = ? AND status = 'pending_review' AND advertisement_id IS NULL`,
+          [order.id]
+        );
+        return deleted.affectedRows ? "deleted" as const : "not_deletable" as const;
+      });
+      if (result === "missing") return notFound("Advertiser request not found.");
+      if (result === "not_deletable") return badRequest("Only unprocessed submitted requests can be deleted.");
+      return ok({ deleted: true });
+    }
     if (action.action === "save_rate") {
       await dbTransaction(async ({ execute }) => {
         await execute(

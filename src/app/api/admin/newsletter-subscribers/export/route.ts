@@ -3,7 +3,8 @@ import { forbidden, serverError } from "@/lib/http";
 import { requireRole } from "@/lib/auth/guard";
 
 function csvCell(value: unknown) {
-  const text = value == null ? "" : value instanceof Date ? value.toISOString() : String(value);
+  let text = value == null ? "" : value instanceof Date ? value.toISOString() : String(value);
+  if (/^[\u0000-\u0020]*[=+@\-]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

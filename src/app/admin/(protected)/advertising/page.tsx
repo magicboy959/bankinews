@@ -3,6 +3,7 @@ import type { DbRow } from "@/lib/db/pool";
 import { DirectAdvertisingManager } from "@/components/admin/direct-advertising-manager";
 import { sellableAdPlacements, supportedAdCurrencies } from "@/lib/advertising";
 import { getAdReportRange } from "@/lib/advertising-report";
+import { requireRole } from "@/lib/auth/guard";
 
 type OrderRow = DbRow & {
   id: number;
@@ -65,6 +66,7 @@ type RateRow = DbRow & {
 export default async function AdvertisingAdminPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const params = await searchParams;
   const reportRange = getAdReportRange(params.from, params.to) ?? getAdReportRange()!;
+  const admin = await requireRole("administrator");
   const [orders, ads, rates] = await Promise.all([
     dbQuery<OrderRow[]>(
       `SELECT id, company_name AS companyName, company_type AS companyType, contact_name AS contactName,
@@ -113,5 +115,5 @@ export default async function AdvertisingAdminPage({ searchParams }: { searchPar
       [...sellableAdPlacements, ...supportedAdCurrencies, ...sellableAdPlacements, ...supportedAdCurrencies]
     ),
   ]);
-  return <DirectAdvertisingManager orders={orders} ads={ads} rates={rates} reportRange={reportRange} />;
+  return <DirectAdvertisingManager orders={orders} ads={ads} rates={rates} reportRange={reportRange} canDeleteRequests={Boolean(admin)} />;
 }

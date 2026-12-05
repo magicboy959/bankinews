@@ -5,5 +5,5 @@ import { NewsletterSubscribersManager } from "@/components/admin/newsletter-subs
 export default async function AdminSubscribersPage() {
   const user = await requireRole("editor");
   if (!user) redirect("/admin/login");
-  return <NewsletterSubscribersManager />;
+  return <NewsletterSubscribersManager canDelete={user.role === "administrator" || user.role === "super_admin"} />;
 }
