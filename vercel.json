@@ -16,6 +16,14 @@
     {
       "path": "/api/cron/advertising/send-completion-reports",
       "schedule": "30 9 * * *"
+    },
+    {
+      "path": "/api/cron/banki-ai?task=discover",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/banki-ai",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

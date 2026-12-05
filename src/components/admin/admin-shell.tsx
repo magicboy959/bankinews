@@ -6,6 +6,7 @@ import type { SessionUser } from "@/types";
 
 const links = [
   ["Dashboard", "/admin"],
+  ["Banki AI", "/admin/banki-ai"],
   ["Articles", "/admin/articles"],
   ["Publish Everywhere", "/admin/distribution"],
   ["Hero", "/admin/hero"],
