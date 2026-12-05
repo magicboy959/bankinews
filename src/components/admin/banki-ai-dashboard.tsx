@@ -44,6 +44,7 @@ type Story = {
 type DashboardData = {
   settings: Settings;
   openAiConfigured: boolean;
+  sources: Source[];
   counts: { state: string; count: number }[];
   stories: Story[];
   jobs: { id: number; jobType: string; storyId: number | null; status: string; attempts: number; errorMessage: string | null; createdAt: string }[];
@@ -96,6 +97,7 @@ export function BankiAiDashboard({
     if (json.ok && json.data) {
       setData(json.data);
       setSettings(json.data.settings);
+      setSources(json.data.sources);
     } else if (json.error) {
       setError(json.error.message);
     }
@@ -107,7 +109,7 @@ export function BankiAiDashboard({
     return () => window.clearInterval(refreshTimer);
   }, [load]);
 
-  const act = async (action: string, data?: unknown) => {
+  const act = async (action: string, data?: unknown): Promise<boolean> => {
     setBusy(true);
     setMessage(null);
     setError(null);
@@ -122,8 +124,10 @@ export function BankiAiDashboard({
       setMessage("تم بنجاح");
       await load();
       router.refresh();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "خطأ غير معروف");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -271,9 +275,10 @@ export function BankiAiDashboard({
         <section className="space-y-4">
           <form
             className="grid gap-2 rounded-lg border p-4 md:grid-cols-3"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              void act("upsert-source", { ...newSource, sourceType: newSource.sourceType, isEnabled: true });
+              const saved = await act("upsert-source", { ...newSource, sourceType: newSource.sourceType, isEnabled: true });
+              if (saved) setNewSource({ name: "", url: "", language: "ar", sourceType: "rss", isOfficial: false, pollingIntervalMinutes: 60 });
             }}
           >
             <input required value={newSource.name} onChange={(e) => setNewSource({ ...newSource, name: e.target.value })} placeholder="اسم المصدر" className="rounded border p-2 text-sm" aria-label="اسم المصدر" />

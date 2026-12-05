@@ -45,7 +45,7 @@ export async function GET() {
   const user = await requireAdminUser();
   if (!user) return forbidden("Admin access required");
   try {
-    const [counts, stories, jobs, usage, rules, operations, queueHealth, sourceHealth] = await Promise.all([
+    const [counts, stories, jobs, usage, rules, operations, queueHealth, sourceHealth, sources] = await Promise.all([
       dbQuery<Record<string, string | number>[]>(
         `SELECT story_state AS state, COUNT(*) AS count FROM ai_stories GROUP BY story_state`
       ),
@@ -97,6 +97,13 @@ export async function GET() {
            SUM(consecutive_failures >= 5) AS paused
          FROM ai_sources WHERE is_enabled = 1`
       ),
+      dbQuery(
+        `SELECT id, name, url, language, source_type AS sourceType, category_slug AS categorySlug,
+                is_enabled AS isEnabled, is_official AS isOfficial,
+                polling_interval_minutes AS pollingIntervalMinutes, trust_level AS trustLevel,
+                last_error AS lastError
+         FROM ai_sources ORDER BY is_enabled DESC, is_official DESC, name ASC`
+      ),
     ]);
     return ok({
       settings: await getAiSettings(),
@@ -106,6 +113,7 @@ export async function GET() {
       jobs,
       usage,
       rules,
+      sources,
       monitoring: { operations, queue: queueHealth[0], sources: sourceHealth[0] },
     });
   } catch (error) {
