@@ -24,6 +24,7 @@ type DistributionRow = DbRow & {
 };
 
 type DistributionItemRow = DbRow & {
+  id: number;
   distributionId: number;
   channel: "website" | "facebook" | "instagram" | "x" | "telegram" | "whatsapp_channel" | "linkedin";
   status: "pending" | "published" | "failed" | "manual_required" | "skipped";
@@ -50,7 +51,7 @@ export default async function DistributionPage() {
      ORDER BY d.created_at DESC
      LIMIT 20`
   ), dbQuery<DistributionItemRow[]>(
-    `SELECT i.distribution_id AS distributionId, i.channel, i.status,
+    `SELECT i.id, i.distribution_id AS distributionId, i.channel, i.status,
             i.external_url AS externalUrl, i.error_message AS errorMessage
      FROM article_distribution_items i
      JOIN (SELECT id FROM article_distributions ORDER BY created_at DESC LIMIT 20) recent ON recent.id = i.distribution_id

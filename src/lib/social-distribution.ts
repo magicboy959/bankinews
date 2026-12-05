@@ -131,13 +131,21 @@ function metaApiUrl(path: string) {
 
 async function responseError(response: Response) {
   const body = (await response.json().catch(() => ({}))) as {
-    error?: { message?: string };
+    error?: { message?: string; code?: number; type?: string };
     description?: string;
     detail?: string;
     title?: string;
     message?: string;
   };
-  return body.error?.message || body.description || body.detail || body.message || body.title || `HTTP ${response.status}`;
+  const message = body.error?.message || body.description || body.detail || body.message || body.title || `HTTP ${response.status}`;
+  if (
+    message.includes("pages_read_engagement") ||
+    message.includes("Page Public Content Access") ||
+    message.includes("Page Public Metadata Access")
+  ) {
+    return `Facebook could not read this Page. Meta's response: ${message} Fix: confirm META_PAGE_ID is the numeric ID of the Facebook Page (not its username or Instagram ID), and META_PAGE_ACCESS_TOKEN is a Page access token for that same Page. In Meta's app settings, grant pages_read_engagement to the app/user or enable the applicable Page Public Metadata Access feature. The account that generated the token must have access to the Page. For publishing, also grant pages_manage_posts. Public Metadata Access may allow reading public Page details, but it does not grant publishing access.`;
+  }
+  return message;
 }
 
 export async function testDistributionChannel(channel: DistributionChannel): Promise<ChannelConnectionResult> {

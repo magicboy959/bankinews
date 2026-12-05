@@ -19,7 +19,7 @@ type DistributionHistory = {
   editorName: string | null;
   createdAt: string;
   completedAt: string | null;
-  items: Array<{ distributionId: number; channel: DistributionChannel; status: "pending" | "published" | "failed" | "manual_required" | "skipped"; externalUrl: string | null; errorMessage: string | null }>;
+  items: Array<{ id: number; distributionId: number; channel: DistributionChannel; status: "pending" | "published" | "failed" | "manual_required" | "skipped"; externalUrl: string | null; errorMessage: string | null }>;
 };
 type ApiResult<T> = { ok: true; data: T } | { ok: false; error?: { message?: string } };
 type ConnectionResult = { channel: DistributionChannel; ok: boolean; accountLabel?: string; error?: string };
@@ -54,6 +54,8 @@ export function SocialPublisherManager({ articles, channelStatus, history }: { a
   const [results, setResults] = useState<PublishResult[]>([]);
   const [testingChannel, setTestingChannel] = useState<DistributionChannel | null>(null);
   const [connectionResults, setConnectionResults] = useState<Partial<Record<DistributionChannel, ConnectionResult>>>({});
+  const [retryingItemId, setRetryingItemId] = useState<number | null>(null);
+  const [retryNotice, setRetryNotice] = useState<string | null>(null);
 
   const chosenChannels = useMemo(() => distributionChannels.filter((channel) => selected[channel]), [selected]);
   const selectedArticle = articles.find((article) => String(article.id) === articleId);
@@ -77,6 +79,25 @@ export function SocialPublisherManager({ articles, channelStatus, history }: { a
       ...current,
       [channel]: response.ok && result.ok ? result.data : { channel, ok: false, error: result.ok ? "Connection test failed." : result.error?.message || "Connection test failed." },
     }));
+  }
+
+  async function retryFacebookPost(itemId: number) {
+    setRetryingItemId(itemId);
+    setError(null);
+    setRetryNotice(null);
+    const response = await fetch("/api/admin/distribution/retry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId }),
+    });
+    const result = await parseResponse<{ itemId: number; result: PublishResult }>(response);
+    setRetryingItemId(null);
+    if (!response.ok || !result.ok) {
+      setError(result.ok ? "Unable to retry the Facebook post." : result.error?.message || "Unable to retry the Facebook post.");
+      return;
+    }
+    setRetryNotice(result.data.result.status === "published" ? "Facebook post published successfully." : result.data.result.error || "Facebook retry failed.");
+    router.refresh();
   }
 
   async function preview() {
@@ -159,14 +180,16 @@ export function SocialPublisherManager({ articles, channelStatus, history }: { a
       {posts.length ? <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="text-lg font-black">Social Post Preview</h2><div className="mt-4 grid gap-4 md:grid-cols-2">{posts.map((post) => <div key={post.channel} className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-4"><p className="text-xs font-black uppercase tracking-wide text-[var(--text-muted)]">{channelLabels[post.channel]}</p><textarea value={post.text} onChange={(event) => updatePost(post.channel, event.target.value)} className="mt-2 min-h-40 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm" /><p className="mt-1 text-xs text-[var(--text-subtle)]">{post.text.length} characters</p></div>)}</div><button type="button" onClick={publishEverywhere} disabled={publishing} className="mt-5 rounded bg-[#0A2342] px-5 py-3 text-sm font-black text-white disabled:opacity-60">{publishing ? "Publishing..." : "Publish Everywhere"}</button></section> : null}
 
       {error ? <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      {retryNotice ? <p className="rounded border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm text-cyan-900">{retryNotice}</p> : null}
       {results.length ? <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="text-lg font-black">Publishing Results</h2><div className="mt-3 space-y-2">{results.map((result) => <div key={result.channel} className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border)] p-3"><div><p className="font-semibold">{channelLabels[result.channel]}</p><p className={`text-xs ${result.status === "published" ? "text-emerald-700" : result.status === "manual_required" ? "text-amber-700" : "text-red-700"}`}>{result.status.replaceAll("_", " ")}{result.error ? ` · ${result.error}` : ""}</p></div>{result.status === "manual_required" ? <div className="flex gap-2"><button type="button" onClick={() => navigator.clipboard.writeText(posts.find((post) => post.channel === result.channel)?.text || "")} className="rounded border px-3 py-1 text-xs font-semibold">Copy text</button>{result.externalUrl ? <a href={result.externalUrl} target="_blank" rel="noreferrer" className="rounded border px-3 py-1 text-xs font-semibold">Open WhatsApp</a> : null}</div> : result.externalUrl ? <a href={result.externalUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold underline">Open post</a> : null}</div>)}</div></section> : null}
 
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-black">Distribution History</h2><span className="text-xs text-[var(--text-subtle)]">Last {history.length} runs</span></div>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">Failed Facebook posts are saved here. After you replace an expired Meta token, use “Retry Facebook post” to publish the saved post.</p>
         {history.length === 0 ? <p className="mt-3 text-sm text-[var(--text-subtle)]">No distribution runs yet.</p> : <div className="mt-4 space-y-4">{history.map((run) => (
           <article key={run.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-[var(--foreground)]">#{run.articleId} · {run.articleTitle}</p><p className="mt-1 text-xs text-[var(--text-subtle)]">{new Date(run.createdAt).toLocaleString()} · {run.editorName || "Unknown editor"} · {run.locale.toUpperCase()} · {run.textMode === "ai" ? "Banki AI" : "Custom text"}</p></div><span className={`rounded px-2 py-1 text-xs font-black ${run.status === "published" ? "bg-emerald-100 text-emerald-800" : run.status === "partial" ? "bg-amber-100 text-amber-800" : run.status === "failed" ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-700"}`}>{run.status}</span></div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{run.items.map((item) => <div key={`${run.id}-${item.channel}`} className="rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold">{channelLabels[item.channel]}</span><span className={`text-[11px] font-semibold ${item.status === "published" ? "text-emerald-700" : item.status === "manual_required" ? "text-amber-700" : item.status === "failed" ? "text-red-700" : "text-slate-500"}`}>{item.status.replaceAll("_", " ")}</span></div>{item.errorMessage ? <p className="mt-1 text-xs text-red-700">{item.errorMessage}</p> : null}{item.externalUrl ? <a href={item.externalUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold underline">Open result</a> : null}</div>)}</div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{run.items.map((item) => <div key={`${run.id}-${item.channel}`} className="rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold">{channelLabels[item.channel]}</span><span className={`text-[11px] font-semibold ${item.status === "published" ? "text-emerald-700" : item.status === "manual_required" ? "text-amber-700" : item.status === "failed" ? "text-red-700" : "text-slate-500"}`}>{item.status.replaceAll("_", " ")}</span></div>{item.errorMessage ? <p className="mt-1 text-xs text-red-700">{item.errorMessage}</p> : null}{item.externalUrl ? <a href={item.externalUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold underline">Open result</a> : null}{item.channel === "facebook" && item.status === "failed" ? <button type="button" onClick={() => void retryFacebookPost(item.id)} disabled={retryingItemId === item.id} className="mt-2 rounded border border-[var(--border)] px-2 py-1 text-[11px] font-semibold disabled:opacity-60">{retryingItemId === item.id ? "Retrying..." : "Retry Facebook post"}</button> : null}</div>)}</div>
           </article>
         ))}</div>}
       </section>
