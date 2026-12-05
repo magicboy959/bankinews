@@ -8,7 +8,9 @@ type SubscriberRow = DbRow & {
   name: string | null;
   email: string;
   preferredLanguage: "ar" | "en";
+  frequency: "daily" | "weekly";
   status: "pending" | "active" | "unsubscribed";
+  confirmedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -20,18 +22,20 @@ export async function GET() {
   }
 
   try {
-    const rows = await dbQuery<SubscriberRow[]>(
+    const [rows, counts] = await Promise.all([dbQuery<SubscriberRow[]>(
       `SELECT id, name, email,
               preferred_language AS preferredLanguage,
+              frequency,
               status,
+              confirmed_at AS confirmedAt,
               created_at AS createdAt,
               updated_at AS updatedAt
        FROM newsletter_subscribers
        ORDER BY created_at DESC
-       LIMIT 300`
-    );
+       LIMIT 1000`
+    ), dbQuery<{ status: string; count: number }[]>(`SELECT status, COUNT(*) AS count FROM newsletter_subscribers GROUP BY status`)]);
 
-    return ok(rows);
+    return ok({ subscribers: rows, counts: Object.fromEntries(counts.map((row) => [row.status, Number(row.count)])) });
   } catch {
     return serverError("Unable to fetch newsletter subscribers");
   }

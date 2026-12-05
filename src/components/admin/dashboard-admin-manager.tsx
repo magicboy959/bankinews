@@ -543,8 +543,7 @@ export function DashboardAdminManager({
   const [mediaWarning, setMediaWarning] = useState<string | null>(null);
   const [deletingMediaId, setDeletingMediaId] = useState<number | null>(null);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>(recentMedia);
-  const [subscribers, setSubscribers] = useState<SubscriberItem[]>(initialSubscribers);
-  const [savingSubscriberId, setSavingSubscriberId] = useState<number | null>(null);
+  const subscribers = initialSubscribers;
   const [imagePreviewState, setImagePreviewState] = useState<"idle" | "ok" | "error">("idle");
   const [studioPreviewUrl, setStudioPreviewUrl] = useState<string | null>(null);
   const [studioFileName, setStudioFileName] = useState<string>("");
@@ -1326,26 +1325,6 @@ export function DashboardAdminManager({
     if (editingId === id) {
       resetComposer();
     }
-  }
-
-  async function updateSubscriberStatus(id: number, status: SubscriberItem["status"]) {
-    setSavingSubscriberId(id);
-
-    const response = await fetch(`/api/admin/newsletter-subscribers/${id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-
-    const result = await parseResponse<{ id: number; status: SubscriberItem["status"] }>(response);
-    setSavingSubscriberId(null);
-
-    if (!response.ok || !result.ok) {
-      setError(result.ok ? "Unable to update subscriber" : result.error?.message ?? "Unable to update subscriber");
-      return;
-    }
-
-    setSubscribers((prev) => prev.map((item) => (item.id === id ? { ...item, status } : item)));
   }
 
   async function deleteMediaItem(id: number) {
@@ -2211,40 +2190,13 @@ export function DashboardAdminManager({
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
-        <div className="rounded-xl border border-slate-200 p-5">
-          <div className="mb-3 flex items-center justify-between">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 p-5">
+          <div>
             <h2 className="text-lg font-black text-[var(--foreground)]">Newsletter Subscribers</h2>
-            <p className="text-xs text-[var(--text-subtle)]">Manage from dashboard</p>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">Manage subscriber records, select pending requests, and apply bulk status actions from the dedicated workspace.</p>
+            <div className="mt-4 flex gap-3 text-sm"><span className="rounded bg-emerald-100 px-2 py-1 font-semibold text-emerald-800">{activeSubscriberCount} active</span><span className="rounded bg-amber-100 px-2 py-1 font-semibold text-amber-900">{pendingSubscriberCount} pending</span></div>
           </div>
-
-          <div className="max-h-80 overflow-y-auto space-y-2">
-            {subscribers.slice(0, 80).map((item) => (
-              <div key={item.id} className="grid grid-cols-1 gap-2 rounded border border-slate-100 p-2 md:grid-cols-[1fr_auto_auto] md:items-center">
-                <div>
-                  <p className="text-sm font-semibold text-[var(--foreground)]">{item.name || "Unnamed"}</p>
-                  <p className="text-xs text-[var(--text-muted)]">{item.email} • {item.preferredLanguage.toUpperCase()} • {item.frequency} • {item.confirmedAt ? "confirmed" : "not confirmed"}{item.breakingAlertsEnabled ? " • breaking alerts" : ""}</p>
-                </div>
-                <select
-                  value={item.status}
-                  onChange={(e) => setSubscribers((prev) => prev.map((row) => (row.id === item.id ? { ...row, status: e.target.value as SubscriberItem["status"] } : row)))}
-                  className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm text-[var(--foreground)]"
-                >
-                  {item.status === "pending" ? <option value="pending">pending · confirmation needed</option> : null}
-                  {item.status === "active" ? <option value="active">active · confirmed</option> : null}
-                  {item.status === "unsubscribed" ? <option value="unsubscribed">unsubscribed · suppressed</option> : null}
-                  {item.status !== "unsubscribed" ? <option value="unsubscribed">unsubscribed · suppress</option> : null}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => updateSubscriberStatus(item.id, item.status)}
-                  disabled={savingSubscriberId === item.id}
-                  className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm font-semibold text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] disabled:opacity-60"
-                >
-                  {savingSubscriberId === item.id ? "Saving..." : "Save"}
-                </button>
-              </div>
-            ))}
-          </div>
+          <Link href="/admin/subscribers" className="mt-5 inline-flex w-fit rounded bg-[#0A2342] px-4 py-2 text-sm font-semibold text-white hover:bg-[#091b35]">Open Subscribers</Link>
         </div>
 
         <div className="space-y-4">

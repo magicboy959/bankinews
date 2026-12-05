@@ -8,6 +8,7 @@ const links = [
   ["Dashboard", "/admin"],
   ["Banki AI", "/admin/banki-ai"],
   ["Newsletters", "/admin/newsletters"],
+  ["Subscribers", "/admin/subscribers"],
   ["Articles", "/admin/articles"],
   ["Publish Everywhere", "/admin/distribution"],
   ["Hero", "/admin/hero"],
