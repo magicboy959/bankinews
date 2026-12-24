@@ -11,19 +11,42 @@ export default async function BankiAiPage() {
   if (!user) redirect("/admin/login");
   const settings = await getAiSettings();
   const sources = await dbQuery<{
-    id: number; name: string; url: string; language: string; sourceType: string;
-    categorySlug: string | null; isEnabled: number; isOfficial: number;
-    pollingIntervalMinutes: number; trustLevel: string; lastError: string | null;
+    id: number; name: string; url: string; platform: "facebook" | "website" | "rss" | "other"; platformObjectId: string | null;
+    language: string; categorySlug: string | null; isEnabled: number; verificationStatus: string;
+    registeredBy: number | null; verifiedBy: number | null; verifiedByName: string | null;
+    verifiedAt: string | null; lastCheckedAt: string | null; lastSuccessAt: string | null;
+    lastSuccessfulPostAt: string | null; accessStatus: string; lastError: string | null;
+    consecutiveFailures: number; organizationId: number | null; organizationNameAr: string | null;
+    organizationNameEn: string | null; organizationCategory: string | null;
+    postsDiscovered: number; articlesGenerated: number;
   }[]>(
-    `SELECT id, name, url, language, source_type AS sourceType, category_slug AS categorySlug,
-            is_enabled AS isEnabled, is_official AS isOfficial, polling_interval_minutes AS pollingIntervalMinutes,
-            trust_level AS trustLevel, last_error AS lastError
-     FROM ai_sources ORDER BY is_official DESC, name ASC`
+    `SELECT src.id, src.name, src.url, src.platform, src.platform_object_id AS platformObjectId,
+            src.language, src.category_slug AS categorySlug, src.is_enabled AS isEnabled,
+            src.verification_status AS verificationStatus, src.registered_by AS registeredBy,
+            src.verified_by AS verifiedBy, verifier.display_name AS verifiedByName,
+            src.verified_at AS verifiedAt, src.last_checked_at AS lastCheckedAt,
+            src.last_success_at AS lastSuccessAt, src.last_error AS lastError,
+            src.access_status AS accessStatus, src.consecutive_failures AS consecutiveFailures,
+            org.id AS organizationId, org.name_ar AS organizationNameAr,
+            org.name_en AS organizationNameEn, org.category AS organizationCategory,
+            (SELECT MAX(item.published_at) FROM ai_source_items item WHERE item.source_id = src.id) AS lastSuccessfulPostAt,
+            (SELECT COUNT(*) FROM ai_source_items item WHERE item.source_id = src.id) AS postsDiscovered,
+            (SELECT COUNT(DISTINCT draft.story_id) FROM ai_source_items item
+             JOIN ai_drafts draft ON draft.story_id = item.story_id AND draft.is_current = 1
+             WHERE item.source_id = src.id) AS articlesGenerated
+     FROM ai_sources src
+     LEFT JOIN ai_organizations org ON org.id = src.organization_id
+     LEFT JOIN users verifier ON verifier.id = src.verified_by
+     ORDER BY src.is_enabled DESC, src.name ASC`
+  );
+  const organizations = await dbQuery<{ id: number; nameAr: string; nameEn: string; category: string }[]>(
+    `SELECT id, name_ar AS nameAr, name_en AS nameEn, category FROM ai_organizations ORDER BY name_en ASC`
   );
   return (
     <BankiAiDashboard
       initialSettings={settings}
       initialSources={sources}
+      initialOrganizations={organizations}
       openAiConfigured={isOpenAiConfigured()}
     />
   );

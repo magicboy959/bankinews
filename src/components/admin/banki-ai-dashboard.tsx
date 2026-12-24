@@ -20,15 +20,31 @@ type Source = {
   id: number;
   name: string;
   url: string;
+  platform: "facebook" | "website" | "rss" | "other";
+  platformObjectId: string | null;
   language: string;
-  sourceType: string;
   categorySlug: string | null;
   isEnabled: number | boolean;
-  isOfficial: number | boolean;
-  pollingIntervalMinutes: number;
-  trustLevel: string;
+  verificationStatus: "unverified" | "verified" | "revoked" | string;
+  registeredBy: number | null;
+  verifiedBy: number | null;
+  verifiedByName: string | null;
+  verifiedAt: string | null;
+  lastCheckedAt: string | null;
+  lastSuccessAt: string | null;
+  lastSuccessfulPostAt: string | null;
+  accessStatus: string;
   lastError: string | null;
+  consecutiveFailures: number;
+  organizationId: number | null;
+  organizationNameAr: string | null;
+  organizationNameEn: string | null;
+  organizationCategory: string | null;
+  postsDiscovered: number;
+  articlesGenerated: number;
 };
+
+type Organization = { id: number; nameAr: string; nameEn: string; category: string };
 
 type Story = {
   id: number;
@@ -45,6 +61,7 @@ type DashboardData = {
   settings: Settings;
   openAiConfigured: boolean;
   sources: Source[];
+  organizations: Organization[];
   counts: { state: string; count: number }[];
   stories: Story[];
   jobs: { id: number; jobType: string; storyId: number | null; status: string; attempts: number; errorMessage: string | null; createdAt: string }[];
@@ -53,7 +70,7 @@ type DashboardData = {
   monitoring: {
     operations: { agentName: string; action: string; status: string; model: string | null; detail: unknown; createdAt: string }[];
     queue: { pending: number | null; processing: number | null; failed: number | null };
-    sources: { enabled: number | null; withFailures: number | null; paused: number | null };
+    sources: { enabled: number | null; withFailures: number | null; paused: number | null; unverified?: number | null };
   };
 };
 
@@ -75,21 +92,27 @@ const riskLabels: Record<string, string> = { low: "منخفضة", medium: "مت�
 export function BankiAiDashboard({
   initialSettings,
   initialSources,
+  initialOrganizations,
   openAiConfigured,
 }: {
   initialSettings: Settings;
   initialSources: Source[];
+  initialOrganizations: Organization[];
   openAiConfigured: boolean;
 }) {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [sources, setSources] = useState<Source[]>(initialSources);
+  const [organizations, setOrganizations] = useState<Organization[]>(initialOrganizations);
   const [settings, setSettings] = useState<Settings>(initialSettings);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"overview" | "stories" | "sources" | "settings">("overview");
-  const [newSource, setNewSource] = useState({ name: "", url: "", language: "ar", sourceType: "rss", isOfficial: false, pollingIntervalMinutes: 60 });
+  const [newSource, setNewSource] = useState({
+    organizationId: "", nameAr: "", nameEn: "", organizationCategory: "bank",
+    url: "", platform: "rss", platformObjectId: "", language: "ar", pollingIntervalMinutes: 60,
+  });
 
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/ai/newsroom");
@@ -98,6 +121,7 @@ export function BankiAiDashboard({
       setData(json.data);
       setSettings(json.data.settings);
       setSources(json.data.sources);
+      setOrganizations(json.data.organizations);
     } else if (json.error) {
       setError(json.error.message);
     }
@@ -216,7 +240,7 @@ export function BankiAiDashboard({
               <li>آخر اكتشاف: {lastDiscovery ? `${lastDiscovery.status} · ${new Date(lastDiscovery.createdAt).toLocaleString()}` : "لم يعمل بعد"}</li>
               <li>آخر فحص OpenAI: {lastSmokeTest ? `${lastSmokeTest.status} · ${new Date(lastSmokeTest.createdAt).toLocaleString()}` : "لم يُجرَ بعد"}</li>
               <li>الطابور: {Number(queueHealth?.pending ?? 0)} انتظار · {Number(queueHealth?.processing ?? 0)} قيد التنفيذ · {Number(queueHealth?.failed ?? 0)} فشل نهائي</li>
-              <li>المصادر: {Number(sourceHealth?.enabled ?? 0)} مفعّل · {Number(sourceHealth?.withFailures ?? 0)} به أخطاء · {Number(sourceHealth?.paused ?? 0)} متوقف بعد تكرار الفشل</li>
+              <li>المصادر الموثّقة والمفعّلة: {Number(sourceHealth?.enabled ?? 0)} · بانتظار التوثيق: {Number(sourceHealth?.unverified ?? 0)} · بها أخطاء: {Number(sourceHealth?.withFailures ?? 0)} · متوقفة بعد تكرار الفشل: {Number(sourceHealth?.paused ?? 0)}</li>
             </ul>
           </div>
           <div className="rounded-lg border p-4 md:col-span-2">
@@ -277,40 +301,96 @@ export function BankiAiDashboard({
             className="grid gap-2 rounded-lg border p-4 md:grid-cols-3"
             onSubmit={async (event) => {
               event.preventDefault();
-              const saved = await act("upsert-source", { ...newSource, sourceType: newSource.sourceType, isEnabled: true });
-              if (saved) setNewSource({ name: "", url: "", language: "ar", sourceType: "rss", isOfficial: false, pollingIntervalMinutes: 60 });
+              const saved = await act("register-source", {
+                organizationId: newSource.organizationId ? Number(newSource.organizationId) : null,
+                nameAr: newSource.organizationId ? undefined : newSource.nameAr,
+                nameEn: newSource.organizationId ? undefined : newSource.nameEn,
+                organizationCategory: newSource.organizationCategory,
+                url: newSource.url,
+                platform: newSource.platform,
+                platformObjectId: newSource.platformObjectId || null,
+                language: newSource.language,
+                pollingIntervalMinutes: newSource.pollingIntervalMinutes,
+              });
+              if (saved) setNewSource({ ...newSource, url: "", platformObjectId: "" });
             }}
           >
-            <input required value={newSource.name} onChange={(e) => setNewSource({ ...newSource, name: e.target.value })} placeholder="اسم المصدر" className="rounded border p-2 text-sm" aria-label="اسم المصدر" />
-            <input required value={newSource.url} onChange={(e) => setNewSource({ ...newSource, url: e.target.value })} placeholder="https://…/rss" dir="ltr" className="rounded border p-2 text-sm" aria-label="رابط المصدر" />
-            <select value={newSource.sourceType} onChange={(e) => setNewSource({ ...newSource, sourceType: e.target.value })} className="rounded border p-2 text-sm" aria-label="نوع المصدر">
-              {["regulator", "bank", "financial_institution", "media", "rss", "api"].map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <select value={newSource.language} onChange={(e) => setNewSource({ ...newSource, language: e.target.value })} className="rounded border p-2 text-sm" aria-label="اللغة">
-              <option value="ar">عربي</option>
-              <option value="en">English</option>
-            </select>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newSource.isOfficial} onChange={(e) => setNewSource({ ...newSource, isOfficial: e.target.checked })} /> مصدر رسمي</label>
-            <button type="submit" disabled={busy} className="rounded-md bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">إضافة مصدر</button>
+            <label className="grid gap-1 text-xs">المؤسسة
+              <select value={newSource.organizationId} onChange={(e) => setNewSource({ ...newSource, organizationId: e.target.value })} className="rounded border p-2 text-sm">
+                <option value="">إضافة مؤسسة جديدة</option>
+                {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.nameAr} / {organization.nameEn}</option>)}
+              </select>
+            </label>
+            {!newSource.organizationId && <>
+              <label className="grid gap-1 text-xs">اسم المؤسسة بالعربية
+                <input required value={newSource.nameAr} onChange={(e) => setNewSource({ ...newSource, nameAr: e.target.value })} className="rounded border p-2 text-sm" />
+              </label>
+              <label className="grid gap-1 text-xs">Organization name in English
+                <input required value={newSource.nameEn} onChange={(e) => setNewSource({ ...newSource, nameEn: e.target.value })} className="rounded border p-2 text-sm" dir="ltr" />
+              </label>
+              <label className="grid gap-1 text-xs">تصنيف المؤسسة
+                <select value={newSource.organizationCategory} onChange={(e) => setNewSource({ ...newSource, organizationCategory: e.target.value })} className="rounded border p-2 text-sm">
+                  <option value="regulator">جهة تنظيمية</option><option value="bank">بنك</option>
+                  <option value="financial_institution">مؤسسة مالية</option><option value="news">جهة إخبارية</option><option value="other">أخرى</option>
+                </select>
+              </label>
+            </>}
+            <label className="grid gap-1 text-xs">رابط المصدر الرسمي
+              <input required type="url" value={newSource.url} onChange={(e) => setNewSource({ ...newSource, url: e.target.value })} placeholder="https://…" dir="ltr" className="rounded border p-2 text-sm" />
+            </label>
+            <label className="grid gap-1 text-xs">المنصة
+              <select value={newSource.platform} onChange={(e) => setNewSource({ ...newSource, platform: e.target.value })} className="rounded border p-2 text-sm">
+                <option value="facebook">Facebook</option><option value="website">Website</option><option value="rss">RSS / Atom</option><option value="other">Other (disabled until supported)</option>
+              </select>
+            </label>
+            {newSource.platform === "facebook" && <label className="grid gap-1 text-xs">Facebook Page ID — verify manually
+              <input value={newSource.platformObjectId} onChange={(e) => setNewSource({ ...newSource, platformObjectId: e.target.value })} inputMode="numeric" dir="ltr" className="rounded border p-2 text-sm" />
+            </label>}
+            <label className="grid gap-1 text-xs">لغة المحتوى
+              <select value={newSource.language} onChange={(e) => setNewSource({ ...newSource, language: e.target.value })} className="rounded border p-2 text-sm"><option value="ar">عربي</option><option value="en">English</option></select>
+            </label>
+            <label className="grid gap-1 text-xs">فاصل الفحص بالدقائق
+              <input type="number" min={5} max={1440} value={newSource.pollingIntervalMinutes} onChange={(e) => setNewSource({ ...newSource, pollingIntervalMinutes: Number(e.target.value) })} className="rounded border p-2 text-sm" />
+            </label>
+            <button type="submit" disabled={busy} className="rounded-md bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">تسجيل كمصدر غير موثّق ومعطّل</button>
           </form>
           <ul className="space-y-2">
             {sources.map((source) => (
-              <li key={source.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                <div>
-                  <strong>{source.name}</strong>{" "}
-                  <span className="text-xs text-[var(--text-muted)]" dir="ltr">{source.url}</span>
-                  {source.lastError && <div className="text-xs text-red-700">آخر خطأ: {source.lastError}</div>}
+              <li key={source.id} className="space-y-3 rounded-lg border p-3 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <strong>{source.organizationNameAr || source.name}</strong>
+                    {source.organizationNameEn && <span className="ms-2 text-xs text-[var(--text-muted)]">{source.organizationNameEn}</span>}
+                    <div className="mt-1 break-all text-xs text-[var(--text-muted)]" dir="ltr">{source.url}</div>
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                      <span className="rounded bg-slate-100 px-2 py-1">{source.platform}</span>
+                      <span className={`rounded px-2 py-1 ${source.verificationStatus === "verified" ? "bg-green-100 text-green-800" : source.verificationStatus === "revoked" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>
+                        {source.verificationStatus === "verified" ? "موثّق إدارياً" : source.verificationStatus === "revoked" ? "ملغى" : "غير موثّق"}
+                      </span>
+                      <span className={`rounded px-2 py-1 ${source.isEnabled ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-700"}`}>{source.isEnabled ? "مفعّل" : "معطّل"}</span>
+                      <span className="rounded bg-slate-100 px-2 py-1">الوصول: {source.accessStatus}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {source.verificationStatus !== "verified" && <button onClick={() => act("verify-source", { sourceId: source.id })} disabled={busy} className="rounded border border-green-300 px-2 py-1 text-xs font-semibold text-green-800">تحقّق من الهوية</button>}
+                    {source.verificationStatus === "verified" && <button onClick={() => act("toggle-source", { sourceId: source.id, enabled: !source.isEnabled })} disabled={busy} className="rounded border px-2 py-1 text-xs font-semibold">{source.isEnabled ? "تعطيل" : "تفعيل"}</button>}
+                    {source.verificationStatus !== "revoked" && <button onClick={() => {
+                      const reason = window.prompt("سبب إلغاء المصدر:");
+                      if (reason?.trim()) void act("revoke-source", { sourceId: source.id, reason: reason.trim() });
+                    }} disabled={busy} className="rounded border border-red-300 px-2 py-1 text-xs text-red-800">إلغاء المصدر</button>}
+                  </div>
                 </div>
-                <button
-                  onClick={async () => {
-                    await act("toggle-source", { sourceId: source.id, enabled: !source.isEnabled });
-                    setSources((prev) => prev.map((s) => (s.id === source.id ? { ...s, isEnabled: !s.isEnabled } : s)));
-                  }}
-                  disabled={busy}
-                  className={`rounded px-2 py-1 text-xs font-semibold ${source.isEnabled ? "bg-green-100 text-green-800" : "bg-gray-100"}`}
-                >
-                  {source.isEnabled ? "مفعّل" : "معطّل"}
-                </button>
+                <div className="grid gap-2 text-xs text-[var(--text-muted)] md:grid-cols-4">
+                  <div>تحقّق بواسطة: {source.verifiedByName || (source.verifiedBy ? `#${source.verifiedBy}` : "—")} · {source.verifiedAt ? new Date(source.verifiedAt).toLocaleString() : "—"}</div>
+                  <div>آخر فحص: {source.lastCheckedAt ? new Date(source.lastCheckedAt).toLocaleString() : "—"}</div>
+                  <div>آخر جمع ناجح: {source.lastSuccessAt ? new Date(source.lastSuccessAt).toLocaleString() : "—"}</div>
+                  <div>آخر منشور: {source.lastSuccessfulPostAt ? new Date(source.lastSuccessfulPostAt).toLocaleString() : "—"}</div>
+                  <div>منشورات مكتشفة: {Number(source.postsDiscovered ?? 0)}</div>
+                  <div>قصص لها مسودات: {Number(source.articlesGenerated ?? 0)}</div>
+                  <div>إخفاقات متتالية: {Number(source.consecutiveFailures ?? 0)}</div>
+                  <div>المنصة / نوع المؤسسة: {source.platform} / {source.organizationCategory || "قديم"}</div>
+                </div>
+                {source.lastError && <div className="rounded bg-red-50 p-2 text-xs text-red-800">آخر خطأ: {source.lastError}</div>}
               </li>
             ))}
           </ul>

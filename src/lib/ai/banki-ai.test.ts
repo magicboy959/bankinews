@@ -5,21 +5,13 @@ import { hashUrl, isLikelyDuplicate, normalizeUrlForHash, titleSimilarity } from
 import { estimateCostUsd, MODEL_PRICES } from "@/lib/ai/budget";
 import { parseAiSettings, DEFAULT_AI_SETTINGS } from "@/lib/ai/config";
 import { parseFeed } from "@/lib/ai/newsroom";
+import { sourceRegistrationSchema, isAdministratorApprovedSource } from "@/lib/ai/source-registry";
+import { isPublicIpAddress, validatePublicHttpsUrl } from "@/lib/ai/source-security";
+import { collectSourceItems, isAllowedByRobots, parseWebsiteLinks } from "@/lib/ai/source-collectors";
 import { runOpenAiSmokeTest } from "@/lib/ai/openai";
 import { z } from "zod";
 // Mirrors of the (non-exported) route schemas — kept in sync for validation tests.
 // (Route files must not export extra symbols under Next.js route type checks.)
-const bankiAiSourceSchema = z.object({
-  name: z.string().min(2).max(200),
-  url: z.string().url().max(500),
-  language: z.enum(["ar", "en"]).default("ar"),
-  sourceType: z.enum(["regulator", "bank", "financial_institution", "media", "rss", "api", "blog"]).default("media"),
-  categorySlug: z.string().max(160).nullish(),
-  isEnabled: z.boolean().default(true),
-  isOfficial: z.boolean().default(false),
-  pollingIntervalMinutes: z.number().int().min(5).max(1440).default(60),
-  trustLevel: z.enum(["high", "medium", "low"]).default("medium"),
-});
 const bankiAiApprovalSchema = z.object({
   storyId: z.number().int().positive(),
   decision: z.enum(["approved", "rejected", "requested_changes"]),
@@ -178,18 +170,66 @@ test("RSS and Atom feeds parse into normalized items", () => {
 
 /* ---------------------------- validation schemas --------------------------- */
 
-test("source schema rejects bad URLs and intervals", () => {
-  assert.equal(bankiAiSourceSchema.safeParse({ name: "X", url: "not-a-url" }).success, false);
-  assert.equal(
-    bankiAiSourceSchema.safeParse({ name: "CBOS", url: "https://cbos.gov.sd/rss", pollingIntervalMinutes: 1 }).success,
-    false
-  );
-  const valid = bankiAiSourceSchema.safeParse({ name: "CBOS", url: "https://cbos.gov.sd/rss" });
+test("administrator source registration requires bilingual organization identity and valid interval", () => {
+  assert.equal(sourceRegistrationSchema.safeParse({ nameEn: "X", url: "not-a-url", platform: "rss" }).success, false);
+  assert.equal(sourceRegistrationSchema.safeParse({ nameAr: "بنك", nameEn: "Bank", url: "https://example.com/feed", platform: "rss", pollingIntervalMinutes: 1 }).success, false);
+  const valid = sourceRegistrationSchema.safeParse({ nameAr: "بنك", nameEn: "Bank", url: "https://example.com/feed", platform: "rss", isEnabled: true, isOfficial: true });
   assert.equal(valid.success, true);
   if (valid.success) {
     assert.equal(valid.data.language, "ar");
-    assert.equal(valid.data.isEnabled, true);
+    assert.equal(valid.data.pollingIntervalMinutes, 60);
+    assert.equal("isEnabled" in valid.data, false);
+    assert.equal("isOfficial" in valid.data, false);
   }
+});
+
+test("source authorization requires verified administrator, enabled status, and allowed access", () => {
+  const base = { verificationStatus: "verified", isEnabled: 1, verifiedBy: 7, verifiedAt: "2026-12-24 10:00:00", robotsAllowed: 1 };
+  assert.equal(isAdministratorApprovedSource(base), true);
+  assert.equal(isAdministratorApprovedSource({ ...base, verificationStatus: "unverified" }), false);
+  assert.equal(isAdministratorApprovedSource({ ...base, isEnabled: 0 }), false);
+  assert.equal(isAdministratorApprovedSource({ ...base, verifiedBy: null }), false);
+  assert.equal(isAdministratorApprovedSource({ ...base, robotsAllowed: 0 }), false);
+});
+
+test("public source URL checks reject internal destinations and unsupported schemes", () => {
+  for (const address of ["127.0.0.1", "10.2.3.4", "172.16.0.2", "192.168.1.1", "169.254.169.254", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+    assert.equal(isPublicIpAddress(address), false, address);
+  }
+  assert.equal(isPublicIpAddress("8.8.8.8"), true);
+  assert.throws(() => validatePublicHttpsUrl("http://example.com/feed"));
+  assert.throws(() => validatePublicHttpsUrl("https://user:pass@example.com/feed"));
+  assert.throws(() => validatePublicHttpsUrl("https://127.0.0.1/feed"));
+  assert.equal(validatePublicHttpsUrl("https://example.com/feed#latest").hash, "");
+});
+
+test("website source parser keeps only same-origin HTTPS article links", () => {
+  const items = parseWebsiteLinks(`<main><a href="/news/one">Bank announces a new service</a><a href="https://other.example/story">External item</a><a href="javascript:alert(1)">Unsafe link title</a></main>`, "https://bank.example/", 10);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].link, "https://bank.example/news/one");
+});
+
+test("robots rules are enforced with longest matching allow/disallow path", () => {
+  const rules = `User-agent: *\nDisallow: /private/\nAllow: /private/public/\n`;
+  assert.equal(isAllowedByRobots(rules, new URL("https://bank.example/private/statement")), false);
+  assert.equal(isAllowedByRobots(rules, new URL("https://bank.example/private/public/notice")), true);
+});
+
+test("Facebook source collector fails closed when authorized Graph API access is unavailable", async (t) => {
+  const previousToken = process.env.META_GRAPH_ACCESS_TOKEN;
+  const previousVersion = process.env.META_GRAPH_API_VERSION;
+  delete process.env.META_GRAPH_ACCESS_TOKEN;
+  delete process.env.META_GRAPH_API_VERSION;
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.META_GRAPH_ACCESS_TOKEN;
+    else process.env.META_GRAPH_ACCESS_TOKEN = previousToken;
+    if (previousVersion === undefined) delete process.env.META_GRAPH_API_VERSION;
+    else process.env.META_GRAPH_API_VERSION = previousVersion;
+  });
+  await assert.rejects(
+    collectSourceItems({ id: 1, name: "Example", url: "https://www.facebook.com/example", platform: "facebook", platformObjectId: "12345", language: "en", categorySlug: null }, parseFeed),
+    /Authorized Meta Graph API access is not configured/
+  );
 });
 
 test("approval schema enforces decision enum", () => {

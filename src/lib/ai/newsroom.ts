@@ -1,4 +1,4 @@
-import { dbQuery, dbTransaction, dbExecute } from "@/lib/db/query";
+import { dbInsert, dbQuery, dbTransaction, dbExecute } from "@/lib/db/query";
 import { getAiSettings, type BankiAiSettings } from "@/lib/ai/config";
 import { chat, extractJson } from "@/lib/ai/openai";
 import {
@@ -13,6 +13,10 @@ import { assessRisk, type RiskAssessment } from "@/lib/ai/risk";
 import { hashUrl, isLikelyDuplicate } from "@/lib/ai/dedupe";
 import { checkBudget, recordUsage } from "@/lib/ai/budget";
 import { publishToChannel } from "@/lib/social-distribution";
+import { collectSourceItems, RobotsDisallowedError, type NormalizedSourceItem, type RegisteredSourceForCollection } from "@/lib/ai/source-collectors";
+import { fetchPublicSourceText, UnsafeSourceUrlError } from "@/lib/ai/source-security";
+import { createHash } from "node:crypto";
+import { isAdministratorApprovedSource } from "@/lib/ai/source-registry";
 
 export type AgentName = "discovery" | "research" | "arabic-editor" | "english-editor" | "risk-controller" | "creative" | "publisher" | "analytics";
 
@@ -87,7 +91,7 @@ export async function requeueStaleJobs(staleMinutes = 15) {
 
 /* -------------------------------- discovery -------------------------------- */
 
-type FeedItem = { title: string; link: string; summary: string; publishedAt: Date | null };
+type FeedItem = NormalizedSourceItem;
 
 function extractTag(xml: string, tag: string): string | null {
   const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
@@ -113,12 +117,14 @@ export function parseFeed(xml: string, limit = 20): FeedItem[] {
     }
     const summary = extractTag(block, "description") ?? extractTag(block, "summary") ?? extractTag(block, "content") ?? "";
     const dateRaw = extractTag(block, "pubDate") ?? extractTag(block, "published") ?? extractTag(block, "updated");
+    const providerItemId = extractTag(block, "guid") ?? extractTag(block, "id");
     if (!title || !link) continue;
     items.push({
       title,
       link,
       summary,
-      publishedAt: dateRaw ? new Date(dateRaw) : null,
+      publishedAt: dateRaw && !Number.isNaN(new Date(dateRaw).getTime()) ? new Date(dateRaw) : null,
+      providerItemId,
     });
   }
   return items;
@@ -126,38 +132,45 @@ export function parseFeed(xml: string, limit = 20): FeedItem[] {
 
 export async function discoverFromSources(settings: BankiAiSettings): Promise<number> {
   await logAgentRun({ agentName: "discovery", action: "poll_sources", status: "running" });
-  const sources = await dbQuery<{
-    id: number; name: string; url: string; language: string; category_slug: string | null;
-  }[]>(
-    `SELECT id, name, url, language, category_slug FROM ai_sources
-     WHERE is_enabled = 1 AND robots_allowed = 1 AND consecutive_failures < 5
-     ORDER BY is_official DESC, id ASC`
+  const sources = await dbQuery<RegisteredSourceForCollection[]>(
+    `SELECT id, name, url, platform, platform_object_id AS platformObjectId,
+            language, category_slug AS categorySlug
+     FROM ai_sources
+     WHERE is_enabled = 1 AND verification_status = 'verified'
+       AND verified_by IS NOT NULL AND verified_at IS NOT NULL
+       AND robots_allowed = 1 AND consecutive_failures < 5
+       AND (last_checked_at IS NULL OR TIMESTAMPADD(MINUTE, polling_interval_minutes, last_checked_at) <= NOW())
+     ORDER BY is_official DESC, id ASC
+     LIMIT 100`
   );
   let created = 0;
+  let itemsDiscovered = 0;
   let sourceFailures = 0;
   for (const source of sources) {
     try {
-      const response = await fetch(source.url, {
-        headers: { "User-Agent": "BankiNewsBot/1.0 (+https://bankinews.sd)" },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const xml = await response.text();
-      const items = parseFeed(xml, 20);
+      const items = await collectSourceItems(source, parseFeed);
       for (const item of items) {
+        itemsDiscovered += 1;
         const inserted = await insertStory(source, item, settings);
         if (inserted) created += 1;
       }
       await dbQuery(
-        `UPDATE ai_sources SET last_polled_at = NOW(), last_success_at = NOW(), last_error = NULL, consecutive_failures = 0 WHERE id = ?`,
+        `UPDATE ai_sources SET last_checked_at = NOW(), last_polled_at = NOW(), last_success_at = NOW(),
+                last_error = NULL, access_status = 'ok', consecutive_failures = 0 WHERE id = ?`,
         [source.id]
       );
     } catch (error) {
       sourceFailures += 1;
       const message = error instanceof Error ? error.message : "unknown error";
+      const accessStatus = error instanceof UnsafeSourceUrlError
+        ? "blocked"
+        : error instanceof RobotsDisallowedError || /denied|unauthorized|access token|access.*restrict/i.test(message)
+          ? "restricted"
+          : "error";
       await dbQuery(
-        `UPDATE ai_sources SET last_polled_at = NOW(), last_error = ?, consecutive_failures = consecutive_failures + 1 WHERE id = ?`,
-        [message.slice(0, 500), source.id]
+        `UPDATE ai_sources SET last_checked_at = NOW(), last_polled_at = NOW(), last_error = ?,
+                access_status = ?, consecutive_failures = consecutive_failures + 1 WHERE id = ?`,
+        [message.slice(0, 500), accessStatus, source.id]
       );
     }
   }
@@ -166,22 +179,47 @@ export async function discoverFromSources(settings: BankiAiSettings): Promise<nu
     agentName: "discovery",
     action: "poll_sources",
     status: allSourcesFailed ? "failed" : "succeeded",
-    detail: { created, sourcesPolled: sources.length, sourceFailures },
+    detail: { created, itemsDiscovered, sourcesPolled: sources.length, sourceFailures },
   });
   return created;
 }
 
 async function insertStory(
-  source: { id: number; name: string; language: string; category_slug: string | null },
+  source: RegisteredSourceForCollection,
   item: FeedItem,
   settings: BankiAiSettings
 ): Promise<number | null> {
-  const urlHash = hashUrl(item.link);
+  let itemUrl: string;
+  try {
+    itemUrl = new URL(item.link, source.url).toString();
+    if (new URL(itemUrl).protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  const urlHash = hashUrl(itemUrl);
+  const contentHash = createHash("sha256").update(`${itemUrl}\n${item.title}\n${item.summary}`).digest("hex");
+  const sourceItemId = await dbInsert(
+    `INSERT INTO ai_source_items
+       (source_id, provider_item_id, item_url, title, content_excerpt, content_hash, published_at, item_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'captured')
+     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+    [source.id, item.providerItemId || null, itemUrl.slice(0, 1000), item.title.slice(0, 700), item.summary.slice(0, 6000), contentHash, item.publishedAt]
+  );
+  if (!sourceItemId) return null;
+  const itemRows = await dbQuery<{ itemStatus: string; storyId: number | null }[]>(
+    `SELECT item_status AS itemStatus, story_id AS storyId FROM ai_source_items WHERE id = ? LIMIT 1`,
+    [sourceItemId]
+  );
+  if (!itemRows[0] || itemRows[0].itemStatus !== "captured") return null;
+
   const existing = await dbQuery<{ id: number }[]>(
     `SELECT id FROM ai_stories WHERE url_hash = ? LIMIT 1`,
     [urlHash]
   );
-  if (existing[0]) return null;
+  if (existing[0]) {
+    await dbQuery(`UPDATE ai_source_items SET story_id = ?, item_status = 'duplicate' WHERE id = ?`, [existing[0].id, sourceItemId]);
+    return null;
+  }
 
   // Cheap pre-AI duplicate check against recent stories of the same source language.
   const recent = await dbQuery<{ id: number; title: string }[]>(
@@ -189,11 +227,12 @@ async function insertStory(
   );
   const duplicate = recent.find((r) => isLikelyDuplicate(r.title, item.title));
   if (duplicate) {
-    await dbQuery(
+    const duplicateStoryId = await dbInsert(
       `INSERT INTO ai_stories (source_id, external_url, url_hash, title, summary, language, published_at, dedupe_state, duplicate_of_id, story_state)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'duplicate', ?, 'archived')`,
-      [source.id, item.link.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, duplicate.id]
+      [source.id, itemUrl.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, duplicate.id]
     );
+    await dbQuery(`UPDATE ai_source_items SET story_id = ?, item_status = 'duplicate' WHERE id = ?`, [duplicateStoryId || duplicate.id, sourceItemId]);
     return null;
   }
 
@@ -214,11 +253,12 @@ async function insertStory(
     const parsed = extractJson<{ relevant: boolean; relevance: number }>(result.content);
     if (parsed) {
       if (!parsed.relevant || parsed.relevance < 40) {
-        await dbQuery(
+        const rejectedStoryId = await dbInsert(
           `INSERT INTO ai_stories (source_id, external_url, url_hash, title, summary, language, published_at, relevance_score, story_state)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'rejected')`,
-          [source.id, item.link.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, parsed.relevance ?? 0]
+          [source.id, itemUrl.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, parsed.relevance ?? 0]
         );
+        await dbQuery(`UPDATE ai_source_items SET story_id = ?, item_status = 'rejected' WHERE id = ?`, [rejectedStoryId || null, sourceItemId]);
         return null;
       }
       relevanceScore = Math.min(100, Math.max(0, Number(parsed.relevance) || 0));
@@ -228,48 +268,69 @@ async function insertStory(
   }
 
   const existingHash = await dbQuery<{ id: number }[]>(`SELECT id FROM ai_stories WHERE url_hash = ?`, [urlHash]);
-  if (existingHash[0]) return null;
-  await dbExecute(
+  if (existingHash[0]) {
+    await dbQuery(`UPDATE ai_source_items SET story_id = ?, item_status = 'duplicate' WHERE id = ?`, [existingHash[0].id, sourceItemId]);
+    return null;
+  }
+  const createdId = await dbInsert(
     `INSERT INTO ai_stories (source_id, external_url, url_hash, title, summary, language, published_at, relevance_score, category_slug, story_state)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')`,
-    [source.id, item.link.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, relevanceScore, source.category_slug]
+    [source.id, itemUrl.slice(0, 700), urlHash, item.title, item.summary.slice(0, 2000), source.language, item.publishedAt, relevanceScore, source.categorySlug]
   );
-  const createdId = await dbQuery<{ id: number }[]>(`SELECT LAST_INSERT_ID() AS id`).then((rows) => Number(rows[0]?.id ?? 0));
   if (!createdId) return null;
+  await dbQuery(`UPDATE ai_source_items SET story_id = ?, item_status = 'story_created' WHERE id = ?`, [createdId, sourceItemId]);
   await enqueueJob("research", createdId, null, 100 - Math.round(relevanceScore / 2));
   return createdId;
 }
 
 /* --------------------------------- research -------------------------------- */
 
+async function storySourceIsAuthorized(storyId: number): Promise<boolean> {
+  const rows = await dbQuery<{ verificationStatus: string; isEnabled: number; verifiedBy: number | null; verifiedAt: Date | string | null; robotsAllowed: number }[]>(
+    `SELECT src.verification_status AS verificationStatus, src.is_enabled AS isEnabled,
+            src.verified_by AS verifiedBy, src.verified_at AS verifiedAt, src.robots_allowed AS robotsAllowed
+     FROM ai_stories st
+     JOIN ai_sources src ON src.id = st.source_id
+     WHERE st.id = ? LIMIT 1`,
+    [storyId]
+  );
+  const source = rows[0];
+  return Boolean(source && isAdministratorApprovedSource(source));
+}
+
 export async function researchStory(storyId: number, settings: BankiAiSettings) {
   const story = await dbQuery<{
     id: number; title: string; summary: string; external_url: string; language: string;
+    sourceUrl: string; sourceName: string; sourcePlatform: string; verificationStatus: string;
+    isEnabled: number; verifiedBy: number | null; verifiedAt: Date | string | null; robotsAllowed: number;
   }[]>(
-    `SELECT id, title, summary, external_url, language FROM ai_stories WHERE id = ?`,
+    `SELECT st.id, st.title, st.summary, st.external_url, st.language,
+            src.url AS sourceUrl, src.name AS sourceName, src.platform AS sourcePlatform,
+            src.verification_status AS verificationStatus, src.is_enabled AS isEnabled,
+            src.verified_by AS verifiedBy, src.verified_at AS verifiedAt, src.robots_allowed AS robotsAllowed
+     FROM ai_stories st JOIN ai_sources src ON src.id = st.source_id WHERE st.id = ?`,
     [storyId]
   );
   const storyRow = story[0];
   if (!storyRow) throw new Error(`Story ${storyId} not found`);
+  if (!isAdministratorApprovedSource(storyRow)) {
+    throw new Error("Source is no longer administrator-approved and enabled.");
+  }
 
-  // Fetch the linked source page as UNTRUSTED material (plain text extraction only).
+  // Only refetch the registered URL. Never follow a post/article link supplied by source content.
   let pageText = "";
-  try {
-    const response = await fetch(storyRow.external_url, {
-      headers: { "User-Agent": "BankiNewsBot/1.0" },
-      signal: AbortSignal.timeout(10_000),
+  if (storyRow.sourcePlatform === "facebook") {
+    pageText = storyRow.summary.slice(0, 6000);
+  } else {
+    const response = await fetchPublicSourceText(storyRow.sourceUrl, {
+      allowedHosts: [new URL(storyRow.sourceUrl).hostname],
     });
-    if (response.ok) {
-      const html = await response.text();
-      pageText = html
-        .replace(/<script[\s\S]*?<\/script>/gi, " ")
-        .replace(/<style[\s\S]*?<\/style>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .slice(0, 6000);
-    }
-  } catch {
-    // Source page unreachable: proceed with feed summary only.
+    pageText = response.text
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .slice(0, 6000);
   }
 
   await dbQuery(`UPDATE ai_stories SET story_state = 'researching' WHERE id = ?`, [storyId]);
@@ -300,7 +361,7 @@ export async function researchStory(storyId: number, settings: BankiAiSettings) 
       await execute(
         `INSERT INTO ai_story_evidence (story_id, source_url, source_name, claim, evidence_type)
          VALUES (?, ?, ?, ?, ?)`,
-        [storyId, (claim.sourceUrl || storyRow.external_url).slice(0, 700), storyRow.title.slice(0, 200), claim.claim, claim.type]
+        [storyId, (claim.sourceUrl === storyRow.external_url || claim.sourceUrl === storyRow.sourceUrl ? claim.sourceUrl : storyRow.external_url).slice(0, 700), storyRow.sourceName.slice(0, 200), claim.claim, claim.type]
       );
     }
     await execute(
@@ -476,6 +537,9 @@ export async function publishStory(
   userId: number | null,
   options: { approvedBy?: number | null } = {}
 ): Promise<{ published: boolean; articleId?: number; reason?: string }> {
+  if (!(await storySourceIsAuthorized(storyId))) {
+    return { published: false, reason: "Source is not administrator-approved and enabled." };
+  }
   const risk = await dbQuery<{ risk_level: string }[]>(
     `SELECT risk_level FROM ai_risk_assessments WHERE story_id = ? ORDER BY id DESC LIMIT 1`,
     [storyId]
@@ -650,6 +714,10 @@ export async function runWorker(limit = 5) {
         if (!jobRow) continue;
         if (!jobRow.story_id && jobRow.job_type !== "discover") throw new Error("Job has no story");
         const storyId = jobRow.story_id ? Number(jobRow.story_id) : null;
+        if (storyId && !(await storySourceIsAuthorized(storyId))) {
+          await finishJob(jobId, "skipped", "Source is not administrator-approved and enabled.");
+          continue;
+        }
         switch (jobRow.job_type) {
           case "research":
             await researchStory(storyId!, settings);
