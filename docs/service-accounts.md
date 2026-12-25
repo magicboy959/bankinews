@@ -12,7 +12,7 @@ This feature provides dedicated machine identities under `/api/service/v1`. It d
 
 ## Production database TLS
 
-- Every non-loopback database connection must set `DB_SSL=true` and `DB_SSL_CA` to a readable PEM CA bundle trusted for the database server certificate. The client verifies the certificate chain and hostname; certificate validation failures stop the connection.
+- Every non-loopback database connection must set `DB_SSL=true` and exactly one trusted CA source: `DB_SSL_CA` (a readable PEM file) or `DB_SSL_CA_PEM` (inline PEM for hosted runtimes). Configure either standard hostname verification or certificate pinning with `DB_SSL_VERIFY_MODE`; pinning requires the provider-verified leaf certificate fingerprint in `DB_SSL_CERT_SHA256`. See [database TLS certificate pinning](database-tls-pinning.md) for fail-closed behavior and rotation steps.
 - Do not use self-signed certificates without installing the issuing CA through the approved secret/configuration channel. Never set `rejectUnauthorized=false`.
 - Non-TLS is accepted only for the isolated local test database when `BANKINEWS_DB_ENV=test`, host is loopback, database is `bankinews_test`, port is `3307`, and `DB_TEST_INSTANCE_ID=bankinews-local-test-v1`. This marker is an isolation check, not a production credential.
 - Do not include CA private keys or database credentials in the repository. The CA certificate is public trust material, but should still be provisioned through the deployment’s approved configuration mechanism.

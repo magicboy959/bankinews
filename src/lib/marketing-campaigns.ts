@@ -1,9 +1,10 @@
 import { dbExecute, dbQuery, dbTransaction } from "@/lib/db/query";
 import type { DbRow } from "@/lib/db/pool";
-import { badRequest, notFound } from "@/lib/http";
+import { badRequest, forbidden, notFound } from "@/lib/http";
 import { sendSmtpEmail } from "@/lib/email/smtp";
 import { appendUnsubscribeFooter } from "@/lib/newsletter-unsubscribe";
 import { appendMarketingCampaignTrackingHtml } from "@/lib/marketing-campaign-tracking";
+import { isNewsletterDeliveryEnabled } from "@/lib/newsletter-delivery-policy";
 
 const newsletterActivationEligibility = `(
   s.confirmed_at IS NOT NULL OR EXISTS (
@@ -180,6 +181,9 @@ export async function sendStoredMarketingCampaign(campaignId: number, batchSize 
   | { ok: true; data: MarketingCampaignSendResult }
   | { ok: false; error: Response }
 > {
+  if (!isNewsletterDeliveryEnabled()) {
+    return { ok: false, error: forbidden("Newsletter delivery is paused by the deployment safety gate.") };
+  }
   const prepared = await prepareCampaign(campaignId);
   if ("error" in prepared && prepared.error) return { ok: false, error: prepared.error };
   const campaign = prepared.campaign;

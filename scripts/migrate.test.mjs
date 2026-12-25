@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeHistoricalSchema, buildMigrationPlan, parseArgs, validateDbConfig } from "./migrate.mjs";
+import { analyzeHistoricalSchema, analyzeLegacyLedger, analyzeLegacyMigrationPreflight, buildMigrationPlan, mergeTlsEnvironment, parseArgs, validateDbConfig } from "./migrate.mjs";
 
 const testEnv = {
   BANKINEWS_DB_ENV: "test",
@@ -18,6 +18,23 @@ test("migration CLI requires explicit environment selection", () => {
   assert.deepEqual(parseArgs(["--db-env-file", ".env.test.local", "--test", "--dry-run"]), {
     envFile: ".env.test.local", testMode: true, command: "migrate", dryRun: true, help: false,
   });
+});
+
+test("migration TLS overrides may come from process env without overriding DB identity or credentials", () => {
+  const fileEnv = { DB_HOST: "db.example.test", DB_NAME: "bankinews", DB_USER: "migration", DB_PASSWORD: "file-secret", DB_SSL: "false" };
+  const merged = mergeTlsEnvironment(fileEnv, {
+    DB_HOST: "other.example.test",
+    DB_PASSWORD: "other-secret",
+    DB_SSL: "true",
+    DB_SSL_CA_PEM: "verified-ca-pem",
+    DB_SSL_VERIFY_MODE: "pin",
+    DB_SSL_CERT_SHA256: "a".repeat(64),
+  });
+  assert.equal(merged.DB_HOST, "db.example.test");
+  assert.equal(merged.DB_PASSWORD, "file-secret");
+  assert.equal(merged.DB_SSL, "true");
+  assert.equal(merged.DB_SSL_CA_PEM, "verified-ca-pem");
+  assert.equal(merged.DB_SSL_VERIFY_MODE, "pin");
 });
 
 test("test mode accepts only explicit loopback test identity and private environment file", () => {
@@ -100,4 +117,101 @@ test("modified historical migration checksums remain a hard ledger inconsistency
     [{ file_name: "014_add_article_featured_flag.sql", checksum: "modified", state: "applied" }],
   );
   assert.deepEqual(result.inconsistent, ["014_add_article_featured_flag.sql: checksum mismatch"]);
+});
+
+test("legacy filename-only ledger reports a known prefix without inventing checksums or allowing execution", () => {
+  const migrations = [
+    { fileName: "001_initial.sql", checksum: "a" },
+    { fileName: "002_newsroom.sql", checksum: "b" },
+    { fileName: "003_accounts.sql", checksum: "c" },
+  ];
+  const result = analyzeLegacyLedger(migrations, [
+    { file_name: "001_initial.sql", applied_at: "2026-01-01 00:00:00" },
+    { file_name: "002_newsroom.sql", applied_at: "2026-01-02 00:00:00" },
+  ]);
+  assert.deepEqual(result.applied, ["001_initial.sql", "002_newsroom.sql"]);
+  assert.deepEqual(result.pending.map((item) => item.fileName), ["003_accounts.sql"]);
+  assert.equal(result.checksumStatus, "unavailable");
+  assert.equal(result.checksumsVerified, false);
+  assert.deepEqual(result.inconsistent, []);
+});
+
+test("legacy filename-only ledger rejects gaps, unknown entries, duplicates, and missing timestamps", () => {
+  const migrations = [
+    { fileName: "001_initial.sql", checksum: "a" },
+    { fileName: "002_newsroom.sql", checksum: "b" },
+    { fileName: "003_accounts.sql", checksum: "c" },
+  ];
+  const result = analyzeLegacyLedger(migrations, [
+    { file_name: "001_initial.sql", applied_at: "2026-01-01 00:00:00" },
+    { file_name: "003_accounts.sql", applied_at: null },
+    { file_name: "003_accounts.sql", applied_at: "2026-01-03 00:00:00" },
+    { file_name: "099_unknown.sql", applied_at: "2026-01-04 00:00:00" },
+  ]);
+  assert.ok(result.inconsistent.some((item) => item.includes("gap in legacy migration prefix")));
+  assert.ok(result.inconsistent.some((item) => item.includes("no migration file")));
+  assert.ok(result.inconsistent.some((item) => item.includes("duplicate legacy ledger entry")));
+  assert.ok(result.inconsistent.some((item) => item.includes("missing legacy applied timestamp")));
+  assert.equal(result.checksumsVerified, false);
+});
+
+test("forward checksummed ledger continues a legacy prefix without inventing legacy checksums", () => {
+  const migrations = [
+    { fileName: "001_initial.sql", checksum: "a" },
+    { fileName: "002_newsroom.sql", checksum: "b" },
+    { fileName: "003_accounts.sql", checksum: "c" },
+  ];
+  const legacy = analyzeLegacyLedger(migrations, [
+    { file_name: "001_initial.sql", applied_at: "2026-01-01 00:00:00" },
+    { file_name: "002_newsroom.sql", applied_at: "2026-01-02 00:00:00" },
+  ]);
+  const plan = buildMigrationPlan(migrations, [], { legacyAppliedNames: legacy.applied });
+  assert.equal(plan.appliedCount, 2);
+  assert.deepEqual(plan.pending.map((item) => item.fileName), ["003_accounts.sql"]);
+  assert.deepEqual(plan.inconsistent, []);
+});
+
+test("forward ledger validates new migration checksums, ordering, and duplicate legacy entries", () => {
+  const migrations = [
+    { fileName: "001_initial.sql", checksum: "a" },
+    { fileName: "002_newsroom.sql", checksum: "b" },
+    { fileName: "003_accounts.sql", checksum: "c" },
+  ];
+  const complete = buildMigrationPlan(migrations, [
+    { file_name: "003_accounts.sql", checksum: "c", state: "applied" },
+  ], { legacyAppliedNames: ["001_initial.sql", "002_newsroom.sql"] });
+  assert.equal(complete.appliedCount, 3);
+  assert.deepEqual(complete.pending, []);
+  assert.deepEqual(complete.inconsistent, []);
+
+  const gap = buildMigrationPlan(migrations, [
+    { file_name: "003_accounts.sql", checksum: "c", state: "applied" },
+  ], { legacyAppliedNames: ["001_initial.sql"] });
+  assert.ok(gap.inconsistent.some((item) => item.includes("missing before a later recorded migration")));
+
+  const duplicate = buildMigrationPlan(migrations, [
+    { file_name: "002_newsroom.sql", checksum: "b", state: "applied" },
+  ], { legacyAppliedNames: ["001_initial.sql", "002_newsroom.sql"] });
+  assert.ok(duplicate.inconsistent.some((item) => item.includes("recorded in both legacy and forward ledgers")));
+
+  const mismatch = buildMigrationPlan(migrations, [
+    { file_name: "003_accounts.sql", checksum: "wrong", state: "applied" },
+  ], { legacyAppliedNames: ["001_initial.sql", "002_newsroom.sql"] });
+  assert.ok(mismatch.inconsistent.some((item) => item.includes("checksum mismatch")));
+
+  const duplicateForward = buildMigrationPlan(migrations, [
+    { file_name: "003_accounts.sql", checksum: "c", state: "applied" },
+    { file_name: "003_accounts.sql", checksum: "c", state: "applied" },
+  ], { legacyAppliedNames: ["001_initial.sql", "002_newsroom.sql"] });
+  assert.ok(duplicateForward.inconsistent.some((item) => item.includes("duplicate forward ledger entry")));
+});
+
+test("legacy migration preflight only permits an explicitly mapped migration with no target tables present", () => {
+  assert.deepEqual(analyzeLegacyMigrationPreflight("031_banki_service_accounts.sql", []), {
+    safe: true, reason: null, present: [],
+  });
+  const partial = analyzeLegacyMigrationPreflight("031_banki_service_accounts.sql", ["service_accounts"]);
+  assert.equal(partial.safe, false);
+  assert.deepEqual(partial.present, ["service_accounts"]);
+  assert.equal(analyzeLegacyMigrationPreflight("032_unknown.sql", []).safe, false);
 });

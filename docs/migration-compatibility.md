@@ -15,6 +15,16 @@ A ledger row with `applying`/`failed` state or a checksum different from the com
 
 ## Verification status
 
-- Unit tests cover exact schema shape, incomplete legacy/partial shapes, incompatible definitions, and the rule that modified historical checksums remain a hard mismatch.
+- Unit tests cover exact schema shape, incomplete legacy/partial shapes, incompatible definitions, the rule that modified historical checksums remain a hard mismatch, and filename-only legacy ledger reporting.
 - The isolated `bankinews_test` ledger currently contains checksums from the former modified versions of 014/015. Those entries have not been rewritten. The status command is expected to stop on this mismatch until a separately reviewed, schema-attested local recovery is designed.
-- Fresh installation, synthetic legacy upgrade, actual partially-applied recovery, and full ledger compatibility remain unverified against independent disposable databases. No production schema or production ledger was inspected or changed.
+- Fresh installation, synthetic legacy upgrade, actual partially-applied recovery, and production application remain unverified against independent disposable databases. No production schema or migration ledger was changed.
+
+## Filename-only legacy ledger compatibility
+
+Some existing databases have the earlier `schema_migrations` shape (`id`, `file_name`, `applied_at`) and therefore cannot provide historical checksums or `applying`/`failed` state. The runner must not manufacture checksums for those rows or alter them.
+
+For this exact legacy shape, status/dry-run validates that recorded filenames are known, unique, timestamped, and a contiguous prefix. New migration records use a separate `schema_migrations_v2` table with the current checksum/state schema. The old table remains unchanged. The runner verifies checksum/order for every v2 row and refuses duplicate, gapped, failed, or unknown entries. Before a legacy-ledger migration runs, it also requires a migration-specific schema preflight; migration 031 is allowed only when all seven service-account target tables are absent. Any pre-existing target table is treated as possible partial application and stops execution for review.
+
+This preserves the fact that legacy checksum history is unavailable; it does not prove old SQL bytes. The separately checksummed forward ledger only records migrations executed after the legacy prefix. Production use still requires a recoverable backup and confirmation that scheduled operations are paused. No production migration is authorized by this compatibility mechanism alone.
+
+Actual fresh installation, synthetic database upgrade, interrupted 031 recovery, and production application remain unverified.

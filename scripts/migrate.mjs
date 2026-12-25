@@ -4,15 +4,30 @@ import { createHash } from "node:crypto";
 import { parseEnv } from "node:util";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { databaseTlsOptions } from "./db-connection-security.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SQL_DIR = path.join(ROOT, "sql");
 const LEDGER = "schema_migrations";
+const FORWARD_LEDGER = "schema_migrations_v2";
 const LOCK_NAME = "bankinews-schema-migration-v1";
 const TEST_DB_NAME = "bankinews_test";
 const TEST_DB_PORT = 3307;
 const TEST_DB_USER = "bankinews_test";
 const REQUIRED_LEDGER_COLUMNS = ["file_name", "checksum", "state", "started_at", "applied_at", "error_code"];
+const LEGACY_LEDGER_COLUMNS = ["id", "file_name", "applied_at"];
+const TLS_ENV_KEYS = ["DB_SSL", "DB_SSL_CA", "DB_SSL_CA_PEM", "DB_SSL_VERIFY_MODE", "DB_SSL_CERT_SHA256"];
+const LEGACY_MIGRATION_PREFLIGHT_TABLES = {
+  "031_banki_service_accounts.sql": [
+    "service_accounts",
+    "service_account_credentials",
+    "service_account_permissions",
+    "service_account_request_nonces",
+    "service_account_rate_limits",
+    "service_account_idempotency",
+    "service_account_audit_events",
+  ],
+};
 const HISTORICAL_SCHEMA_RECONCILIATION = {
   "014_add_article_featured_flag.sql": {
     checksum: "caae19d885488c95d3f579d8cef32612bf9c210e1e2110925a38e941b000ebe5",
@@ -57,6 +72,14 @@ export function parseArgs(argv) {
   return args;
 }
 
+export function mergeTlsEnvironment(fileEnv, processEnv = process.env) {
+  const merged = { ...fileEnv };
+  for (const key of TLS_ENV_KEYS) {
+    if (Object.hasOwn(processEnv, key)) merged[key] = processEnv[key];
+  }
+  return merged;
+}
+
 export function validateDbConfig(env, { testMode = false, envFileMode = 0o600 } = {}) {
   const host = String(env.DB_HOST ?? "").trim();
   const database = String(env.DB_NAME ?? "").trim();
@@ -77,35 +100,93 @@ export function validateDbConfig(env, { testMode = false, envFileMode = 0o600 } 
     if ((env.DB_SSL ?? "false").toLowerCase() === "true") throw new Error("The localhost test database must use the dedicated loopback-only connection, not remote TLS configuration.");
     if ((envFileMode & 0o077) !== 0) throw new Error("Test environment file permissions must be owner-only (0600 or stricter).");
   } else if (!localHosts.has(host)) {
-    if ((env.DB_SSL ?? "false").toLowerCase() !== "true" || !String(env.DB_SSL_CA ?? "").trim()) {
-      throw new Error("Remote database connections require DB_SSL=true and an explicit DB_SSL_CA file.");
+    const hasCaPath = Boolean(String(env.DB_SSL_CA ?? "").trim());
+    const hasCaPem = Boolean(String(env.DB_SSL_CA_PEM ?? "").trim());
+    if ((env.DB_SSL ?? "false").toLowerCase() !== "true" || hasCaPath === hasCaPem) {
+      throw new Error("Remote database connections require DB_SSL=true and exactly one trusted DB_SSL_CA or DB_SSL_CA_PEM.");
     }
+    const verifyMode = String(env.DB_SSL_VERIFY_MODE ?? "hostname").trim().toLowerCase();
+    if (verifyMode !== "hostname" && verifyMode !== "pin") throw new Error("DB_SSL_VERIFY_MODE must be hostname or pin.");
+    if (verifyMode === "pin" && !String(env.DB_SSL_CERT_SHA256 ?? "").trim()) throw new Error("DB_SSL_CERT_SHA256 is required for pin verification.");
+    if (verifyMode === "hostname" && String(env.DB_SSL_CERT_SHA256 ?? "").trim()) throw new Error("DB_SSL_CERT_SHA256 must be unset when hostname verification is selected.");
   }
   return { host, database, user, port, password, testMode, dbTestInstanceId: env.DB_TEST_INSTANCE_ID ?? null };
 }
 
-export function buildMigrationPlan(migrations, ledgerRows) {
+export function buildMigrationPlan(migrations, ledgerRows, { legacyAppliedNames = [] } = {}) {
   const known = [...migrations].sort((a, b) => a.fileName.localeCompare(b.fileName));
   const byName = new Map(known.map((migration) => [migration.fileName, migration]));
   const applied = new Map(ledgerRows.map((row) => [String(row.file_name), row]));
+  const legacyApplied = new Set(legacyAppliedNames);
   const unknown = [...applied.keys()].filter((name) => !byName.has(name));
   const inconsistent = [];
+  const ledgerNameCounts = new Map();
+  for (const row of ledgerRows) {
+    const name = String(row.file_name ?? "");
+    ledgerNameCounts.set(name, (ledgerNameCounts.get(name) ?? 0) + 1);
+  }
+  for (const [name, count] of ledgerNameCounts) {
+    if (count > 1) inconsistent.push(`${name || "<empty>"}: duplicate forward ledger entry`);
+  }
   for (const [name, row] of applied) {
+    if (legacyApplied.has(name)) inconsistent.push(`${name}: recorded in both legacy and forward ledgers`);
     if (row.state !== "applied") inconsistent.push(`${name}: state=${row.state ?? "missing"}`);
     const migration = byName.get(name);
     if (migration && row.state === "applied" && row.checksum !== migration.checksum) inconsistent.push(`${name}: checksum mismatch`);
   }
-  const appliedKnown = known.map((m) => m.fileName).filter((name) => applied.has(name));
+  const combinedApplied = new Set([...legacyApplied, ...applied.keys()]);
+  const appliedKnown = known.map((m) => m.fileName).filter((name) => combinedApplied.has(name));
   if (appliedKnown.length) {
     const lastApplied = Math.max(...appliedKnown.map((name) => known.findIndex((m) => m.fileName === name)));
     for (let i = 0; i <= lastApplied; i += 1) {
       const name = known[i].fileName;
-      if (!applied.has(name)) inconsistent.push(`${name}: missing before a later recorded migration`);
+      if (!combinedApplied.has(name)) inconsistent.push(`${name}: missing before a later recorded migration`);
     }
   }
   for (const name of unknown) inconsistent.push(`${name}: ledger entry has no migration file`);
-  const pending = known.filter((m) => !applied.has(m.fileName));
+  const pending = known.filter((m) => !combinedApplied.has(m.fileName));
   return { pending, inconsistent, unknown, appliedCount: appliedKnown.length };
+}
+
+export function analyzeLegacyLedger(migrations, legacyRows) {
+  const known = [...migrations].sort((a, b) => a.fileName.localeCompare(b.fileName));
+  const knownNames = new Set(known.map((migration) => migration.fileName));
+  const names = legacyRows.map((row) => String(row.file_name ?? ""));
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const applied = new Set(names);
+  const inconsistent = [];
+  for (const [name, count] of counts) {
+    if (!name || !knownNames.has(name)) inconsistent.push(`${name || "<empty>"}: legacy ledger entry has no migration file`);
+    if (count > 1) inconsistent.push(`${name}: duplicate legacy ledger entry`);
+  }
+  for (const row of legacyRows) {
+    if (!row.applied_at) inconsistent.push(`${String(row.file_name ?? "<empty>")}: missing legacy applied timestamp`);
+  }
+  const appliedKnown = known.filter((migration) => applied.has(migration.fileName));
+  for (let index = 0; index < appliedKnown.length; index += 1) {
+    if (appliedKnown[index].fileName !== known[index]?.fileName) {
+      inconsistent.push(`${appliedKnown[index].fileName}: gap in legacy migration prefix`);
+    }
+  }
+  return {
+    applied: appliedKnown.map((migration) => migration.fileName),
+    appliedCount: appliedKnown.length,
+    pending: known.filter((migration) => !applied.has(migration.fileName)),
+    inconsistent,
+    checksumStatus: "unavailable",
+    checksumsVerified: false,
+  };
+}
+
+export function analyzeLegacyMigrationPreflight(fileName, presentTables) {
+  const expectedTables = LEGACY_MIGRATION_PREFLIGHT_TABLES[fileName];
+  if (!expectedTables) return { safe: false, reason: "no explicit legacy-ledger schema preflight exists" };
+  const expected = new Set(expectedTables);
+  const present = [...new Set(presentTables.map(String).filter((name) => expected.has(name)))].sort();
+  return present.length
+    ? { safe: false, reason: "target tables already exist; partial application review required", present }
+    : { safe: true, reason: null, present: [] };
 }
 
 export function analyzeHistoricalSchema(fileName, columnRows, indexRows) {
@@ -149,7 +230,7 @@ async function loadExplicitEnv(file) {
   const absolute = path.resolve(ROOT, file);
   const stat = await fs.stat(absolute);
   if (!stat.isFile()) throw new Error("The explicit environment path is not a regular file.");
-  const parsed = parseEnv(await fs.readFile(absolute, "utf8"));
+  const parsed = mergeTlsEnvironment(parseEnv(await fs.readFile(absolute, "utf8")));
   return { absolute, env: parsed, mode: stat.mode & 0o777 };
 }
 
@@ -180,27 +261,77 @@ async function verifyDatabaseIdentity(connection, config) {
   return identity;
 }
 
-async function readLedger(connection, migrations) {
-  const [tableRows] = await connection.query(
+async function tableExists(connection, tableName) {
+  const [rows] = await connection.query(
     "SELECT COUNT(*) AS found FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
-    [LEDGER],
+    [tableName],
   );
-  if (Number(tableRows[0]?.found ?? 0) === 0) return { exists: false, rows: [] };
-  const [columnRows] = await connection.query(
+  return Number(rows[0]?.found ?? 0) > 0;
+}
+
+async function ledgerColumns(connection, tableName) {
+  const [rows] = await connection.query(
     "SELECT COLUMN_NAME AS columnName FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
-    [LEDGER],
+    [tableName],
   );
-  const columns = new Set(columnRows.map((row) => String(row.columnName)));
+  return new Set(rows.map((row) => String(row.columnName)));
+}
+
+async function readLedger(connection, migrations) {
+  const originalExists = await tableExists(connection, LEDGER);
+  const forwardExists = await tableExists(connection, FORWARD_LEDGER);
+  if (!originalExists) {
+    if (forwardExists) throw new Error("Forward migration ledger exists without its original ledger; manual review required.");
+    return { exists: false, rows: [], ledgerName: LEDGER };
+  }
+  const columns = await ledgerColumns(connection, LEDGER);
   const missing = REQUIRED_LEDGER_COLUMNS.filter((name) => !columns.has(name));
-  if (missing.length) throw new Error(`Migration ledger schema is legacy/incompatible; missing required columns: ${missing.join(", ")}. Manual review required.`);
+  if (missing.length) {
+    const isKnownLegacyShape = columns.size === LEGACY_LEDGER_COLUMNS.length
+      && LEGACY_LEDGER_COLUMNS.every((name) => columns.has(name));
+    if (!isKnownLegacyShape) {
+      throw new Error(`Migration ledger schema is legacy/incompatible; missing required columns: ${missing.join(", ")}. Manual review required.`);
+    }
+    const [legacyRows] = await connection.query(`SELECT file_name, applied_at FROM ${LEDGER} ORDER BY file_name`);
+    const legacyStatus = analyzeLegacyLedger(migrations, legacyRows);
+    let rows = [];
+    if (forwardExists) {
+      const forwardColumns = await ledgerColumns(connection, FORWARD_LEDGER);
+      const forwardMissing = REQUIRED_LEDGER_COLUMNS.filter((name) => !forwardColumns.has(name));
+      if (forwardMissing.length) throw new Error(`Forward migration ledger is incompatible; missing required columns: ${forwardMissing.join(", ")}.`);
+      [rows] = await connection.query(`SELECT ${REQUIRED_LEDGER_COLUMNS.join(", ")} FROM ${FORWARD_LEDGER} ORDER BY file_name`);
+    }
+    const plan = buildMigrationPlan(migrations, rows, { legacyAppliedNames: legacyStatus.applied });
+    return { exists: true, rows, legacy: true, legacyStatus, plan, ledgerName: FORWARD_LEDGER, forwardExists };
+  }
+  if (forwardExists) throw new Error("Both current and legacy-forward migration ledgers exist; manual review required.");
   const [rows] = await connection.query(`SELECT ${REQUIRED_LEDGER_COLUMNS.join(", ")} FROM ${LEDGER} ORDER BY file_name`);
   const plan = buildMigrationPlan(migrations, rows);
   if (plan.inconsistent.length) throw new Error(`Migration ledger inconsistency detected: ${plan.inconsistent.join("; ")}`);
   return { exists: true, rows };
 }
 
-async function createLedger(connection) {
-  await connection.query(`CREATE TABLE IF NOT EXISTS ${LEDGER} (
+function printLegacyStatus(migrations, status, forwardRows, { dryRun = false } = {}) {
+  const plan = buildMigrationPlan(migrations, forwardRows, { legacyAppliedNames: status.applied });
+  const inconsistent = [...status.inconsistent, ...plan.inconsistent];
+  console.log(`Applied migrations: ${plan.appliedCount}/${migrations.length}`);
+  console.log(`Legacy history: ${status.appliedCount} filename-only entries; historical checksums unavailable and unchanged.`);
+  if (inconsistent.length) {
+    console.log("Legacy migration inconsistencies:");
+    for (const item of inconsistent) console.log(`  ${item}`);
+  } else if (plan.pending.length === 0) {
+    console.log("Pending migrations: none");
+  } else {
+    console.log(`Pending migrations${dryRun ? " (dry run)" : ""}:`);
+    for (const migration of plan.pending) console.log(`  ${migration.fileName} sha256:${migration.checksum}`);
+  }
+  console.log("New migrations use the separate checksummed forward ledger; no legacy row is backfilled or rewritten.");
+  return { ...plan, inconsistent };
+}
+
+async function createLedger(connection, tableName = LEDGER) {
+  if (![LEDGER, FORWARD_LEDGER].includes(tableName)) throw new Error("Unrecognized migration ledger target.");
+  await connection.query(`CREATE TABLE IF NOT EXISTS ${tableName} (
     file_name VARCHAR(255) NOT NULL PRIMARY KEY,
     checksum CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     state ENUM('applying','applied','failed') NOT NULL,
@@ -210,10 +341,11 @@ async function createLedger(connection) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
-function printPlan(migrations, ledgerRows, { dryRun = false } = {}) {
-  const plan = buildMigrationPlan(migrations, ledgerRows);
+function printPlan(migrations, ledgerRows, { dryRun = false, legacyAppliedNames = [] } = {}) {
+  const plan = buildMigrationPlan(migrations, ledgerRows, { legacyAppliedNames });
   if (plan.inconsistent.length) throw new Error(`Migration ledger inconsistency detected: ${plan.inconsistent.join("; ")}`);
   console.log(`Applied migrations: ${plan.appliedCount}/${migrations.length}`);
+  if (legacyAppliedNames.length) console.log(`Legacy history: ${legacyAppliedNames.length} filename-only entries; checksums unavailable and preserved.`);
   if (plan.pending.length === 0) console.log("Pending migrations: none");
   else {
     console.log(`Pending migrations${dryRun ? " (dry run)" : ""}:`);
@@ -223,13 +355,7 @@ function printPlan(migrations, ledgerRows, { dryRun = false } = {}) {
 }
 
 async function connect(config, env, envFilePath) {
-  let ssl;
-  if ((env.DB_SSL ?? "false").toLowerCase() === "true") {
-    const caPath = String(env.DB_SSL_CA ?? "").trim();
-    if (!caPath) throw new Error("DB_SSL_CA is required when DB_SSL=true.");
-    const resolvedCa = path.resolve(path.dirname(envFilePath), caPath);
-    ssl = { ca: await fs.readFile(resolvedCa), rejectUnauthorized: true };
-  }
+  const ssl = databaseTlsOptions(env, path.dirname(envFilePath));
   return mysql.createConnection({
     host: config.host,
     port: config.port,
@@ -247,11 +373,24 @@ async function acquireLock(connection) {
   if (Number(rows?.[0]?.acquired) !== 1) throw new Error("Another migration runner holds the database lock; no migrations were applied.");
 }
 
-async function applyMigrations(connection, migrations, ledgerRows) {
-  let plan = printPlan(migrations, ledgerRows);
+async function verifyLegacyMigrationPreflight(connection, migration) {
+  const expectedTables = LEGACY_MIGRATION_PREFLIGHT_TABLES[migration.fileName];
+  if (!expectedTables) throw new Error(`No legacy-ledger schema preflight is defined for ${migration.fileName}; refusing execution.`);
+  const [rows] = await connection.query(
+    `SELECT TABLE_NAME AS tableName FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${expectedTables.map(() => "?").join(",")})`,
+    expectedTables,
+  );
+  const result = analyzeLegacyMigrationPreflight(migration.fileName, rows.map((row) => row.tableName));
+  if (!result.safe) throw new Error(`Pending legacy migration ${migration.fileName} is unsafe: ${result.reason} (${result.present?.join(", ") || "unknown"}).`);
+}
+
+async function applyMigrations(connection, migrations, ledgerRows, { ledgerName = LEDGER, legacyAppliedNames = [] } = {}) {
+  if (![LEDGER, FORWARD_LEDGER].includes(ledgerName)) throw new Error("Unrecognized migration ledger target.");
+  let plan = printPlan(migrations, ledgerRows, { legacyAppliedNames });
   for (const migration of plan.pending) {
+    if (ledgerName === FORWARD_LEDGER) await verifyLegacyMigrationPreflight(connection, migration);
     await connection.execute(
-      `INSERT INTO ${LEDGER} (file_name, checksum, state, started_at, applied_at, error_code) VALUES (?, ?, 'applying', NOW(), NULL, NULL)`,
+      `INSERT INTO ${ledgerName} (file_name, checksum, state, started_at, applied_at, error_code) VALUES (?, ?, 'applying', NOW(), NULL, NULL)`,
       [migration.fileName, migration.checksum],
     );
     try {
@@ -262,15 +401,15 @@ async function applyMigrations(connection, migrations, ledgerRows) {
       } else {
         await connection.query(migration.sql);
       }
-      await connection.execute(`UPDATE ${LEDGER} SET state='applied', applied_at=NOW(), error_code=NULL WHERE file_name=?`, [migration.fileName]);
+      await connection.execute(`UPDATE ${ledgerName} SET state='applied', applied_at=NOW(), error_code=NULL WHERE file_name=?`, [migration.fileName]);
       console.log(`Applied: ${migration.fileName}`);
     } catch (error) {
       const code = String(error?.code ?? "MIGRATION_ERROR").slice(0, 64);
-      try { await connection.execute(`UPDATE ${LEDGER} SET state='failed', error_code=? WHERE file_name=?`, [code, migration.fileName]); } catch {}
+      try { await connection.execute(`UPDATE ${ledgerName} SET state='failed', error_code=? WHERE file_name=?`, [code, migration.fileName]); } catch {}
       throw new Error(`Migration failed for ${migration.fileName} (code ${code}); details omitted. Inspect the isolated database before retrying.`);
     }
-    const [rows] = await connection.query(`SELECT ${REQUIRED_LEDGER_COLUMNS.join(", ")} FROM ${LEDGER} ORDER BY file_name`);
-    plan = printPlan(migrations, rows);
+    const [rows] = await connection.query(`SELECT ${REQUIRED_LEDGER_COLUMNS.join(", ")} FROM ${ledgerName} ORDER BY file_name`);
+    plan = printPlan(migrations, rows, { legacyAppliedNames });
   }
   return plan;
 }
@@ -336,6 +475,30 @@ export async function main(argv = process.argv.slice(2)) {
     const identity = await verifyDatabaseIdentity(connection, config);
     console.log(`Verified database: ${identity.databaseName}; server version ${identity.version}; testMode=${config.testMode}`);
     const ledger = await readLedger(connection, migrations);
+    if (ledger.legacy) {
+      let legacyPlan = printLegacyStatus(migrations, ledger.legacyStatus, ledger.rows, { dryRun: args.dryRun });
+      if (legacyPlan.inconsistent.length) throw new Error("Legacy migration ledgers are inconsistent; manual schema and ledger review required.");
+      if (args.command === "status" || args.dryRun || legacyPlan.pending.length === 0) return 0;
+      await acquireLock(connection);
+      const refreshed = await readLedger(connection, migrations);
+      if (!refreshed.legacy || refreshed.legacyStatus.inconsistent.length) {
+        throw new Error("Legacy ledger changed or became inconsistent before migration; no migration was applied.");
+      }
+      legacyPlan = printLegacyStatus(migrations, refreshed.legacyStatus, refreshed.rows);
+      if (legacyPlan.inconsistent.length) throw new Error("Legacy migration ledgers are inconsistent; manual review required.");
+      if (legacyPlan.pending.length === 0) return 0;
+      for (const migration of legacyPlan.pending) await verifyLegacyMigrationPreflight(connection, migration);
+      if (!refreshed.forwardExists) await createLedger(connection, FORWARD_LEDGER);
+      const current = await readLedger(connection, migrations);
+      if (!current.legacy || current.legacyStatus.inconsistent.length || current.plan.inconsistent.length) {
+        throw new Error("Forward migration ledger failed validation; no migration was applied.");
+      }
+      await applyMigrations(connection, migrations, current.rows, {
+        ledgerName: FORWARD_LEDGER,
+        legacyAppliedNames: current.legacyStatus.applied,
+      });
+      return 0;
+    }
     if (args.command === "status") {
       printPlan(migrations, ledger.rows);
       return 0;
@@ -348,7 +511,7 @@ export async function main(argv = process.argv.slice(2)) {
     const refreshedLedger = await readLedger(connection, migrations);
     if (!refreshedLedger.exists) await createLedger(connection);
     const currentLedger = await readLedger(connection, migrations);
-    await applyMigrations(connection, migrations, currentLedger.rows);
+    await applyMigrations(connection, migrations, currentLedger.rows, { ledgerName: LEDGER });
     return 0;
   } finally {
     if (connection) {
