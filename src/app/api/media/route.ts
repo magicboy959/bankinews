@@ -31,13 +31,13 @@ async function deleteFromFtp(fileName: string): Promise<string | null> {
       password,
       port,
       secure,
-      secureOptions: secure ? { rejectUnauthorized: false } : undefined,
     });
     await client.ensureDir(baseDir);
     await client.remove(fileName);
     return null;
   } catch (error) {
-    return error instanceof Error ? `FTP file delete failed: ${error.message}` : "FTP file delete failed.";
+    console.error("media_ftp_delete_failed", error instanceof Error ? error.name : "unknown");
+    return "FTP file delete failed; check server-side storage configuration.";
   } finally {
     client.close();
   }

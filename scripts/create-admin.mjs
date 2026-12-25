@@ -1,5 +1,6 @@
 import mysql from "mysql2/promise";
 import bcrypt from "bcryptjs";
+import { databaseTlsOptions } from "./db-connection-security.mjs";
 
 const email = process.env.ADMIN_EMAIL;
 const password = process.env.ADMIN_PASSWORD;
@@ -17,13 +18,14 @@ if (!validRoles.has(role)) {
   process.exit(1);
 }
 
+const ssl = await databaseTlsOptions(process.env);
 const connection = await mysql.createConnection({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT ?? 3306),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
-  ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : undefined,
+  ssl,
 });
 
 try {
@@ -65,10 +67,9 @@ try {
 
   await connection.commit();
   console.log(`Admin account ready: ${email} (${role})`);
-} catch (error) {
+} catch {
   await connection.rollback();
   console.error("Failed to create admin account.");
-  console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 } finally {
   await connection.end();

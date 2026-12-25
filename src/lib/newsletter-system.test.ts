@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createNewsletterToken, hashNewsletterToken, matchesNewsletterTokenHash, verifyNewsletterToken } from "./newsletter-security";
 import { parseNewsletterConfig } from "./newsletter-config";
+import { nextZonedTime } from "./newsletter-schedule";
 import { getNewsletterConfirmationMessage } from "./email/newsletter-confirmation";
 
 test("newsletter confirmation tokens are signed, scoped, one-time hashable, and expire", (t) => {
@@ -39,15 +40,30 @@ test("newsletter token generation fails closed without a strong server secret", 
 });
 
 test("newsletter schedule parser validates values and reads automatic sending configuration", () => {
-  const parsed = parseNewsletterConfig({ timeZone: "Asia/Dubai", dailySendTime: "08:30", weeklyDay: 4, weeklySendTime: "09:00", automaticGeneration: true, automaticSending: true, maxRecipientsPerCampaign: 500 });
+  const parsed = parseNewsletterConfig({ timeZone: "Asia/Dubai", dailyGenerationTime: "08:00", dailyDeliveryTime: "09:00", weeklyDay: 4, weeklyGenerationTime: "09:30", automaticGeneration: true, automaticSending: false, maxRecipientsPerCampaign: 500 });
   assert.equal(parsed.timeZone, "Asia/Dubai");
+  assert.equal(parsed.dailyGenerationTime, "08:00");
+  assert.equal(parsed.dailyDeliveryTime, "09:00");
+  assert.equal(parsed.weeklyGenerationTime, "09:30");
   assert.equal(parsed.automaticGeneration, true);
-  assert.equal(parsed.automaticSending, true);
+  assert.equal(parsed.automaticSending, false);
   assert.equal(parsed.maxRecipientsPerCampaign, 500);
-  const invalid = parseNewsletterConfig({ dailySendTime: "25:90", weeklyDay: 8, maxRecipientsPerCampaign: -1 });
-  assert.equal(invalid.dailySendTime, "07:00");
+  const legacy = parseNewsletterConfig({ dailySendTime: "07:15", weeklySendTime: "06:45" });
+  assert.equal(legacy.dailyGenerationTime, "07:15");
+  assert.equal(legacy.dailyDeliveryTime, "09:00");
+  assert.equal(legacy.weeklyGenerationTime, "06:45");
+  const invalid = parseNewsletterConfig({ dailyGenerationTime: "25:90", dailyDeliveryTime: "noon", weeklyDay: 8, maxRecipientsPerCampaign: -1 });
+  assert.equal(invalid.dailyGenerationTime, "08:00");
+  assert.equal(invalid.dailyDeliveryTime, "09:00");
   assert.equal(invalid.weeklyDay, 1);
   assert.equal(invalid.maxRecipientsPerCampaign, 2000);
+});
+
+test("newsletter delivery time resolves to the configured timezone and rolls to the next day after its wall time", () => {
+  const before = nextZonedTime("Asia/Dubai", "09:00", new Date("2026-12-24T04:59:00.000Z"));
+  assert.equal(before.toISOString(), "2026-12-24T05:00:00.000Z");
+  const after = nextZonedTime("Asia/Dubai", "09:00", new Date("2026-12-24T05:00:00.000Z"));
+  assert.equal(after.toISOString(), "2026-12-25T05:00:00.000Z");
 });
 
 test("confirmation emails render explicit Arabic RTL and English LTR content", () => {

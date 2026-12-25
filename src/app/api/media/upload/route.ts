@@ -167,7 +167,6 @@ async function uploadToCpanelFtp(file: File) {
       password,
       port,
       secure,
-      secureOptions: secure ? { rejectUnauthorized: false } : undefined,
     });
 
     await client.ensureDir(baseDir);

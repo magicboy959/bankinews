@@ -4,6 +4,7 @@ import { badRequest, forbidden, ok, serverError } from "@/lib/http";
 import { requireRole } from "@/lib/auth/guard";
 import { generateNewsletterDraft } from "@/lib/newsletter-digests";
 import { getNewsletterConfig, parseNewsletterConfig } from "@/lib/newsletter-config";
+import { nextZonedTime } from "@/lib/newsletter-schedule";
 import { isSmtpConfigured, sendSmtpEmail } from "@/lib/email/smtp";
 import { countEligibleNewsletterRecipients, sendStoredMarketingCampaign } from "@/lib/marketing-campaigns";
 import { htmlToText } from "@/lib/marketing-campaigns";
@@ -162,11 +163,15 @@ export async function POST(request: Request) {
       if (campaign[0].campaignType !== "custom" && (Number(stories[0]?.total ?? 0) < 5 || Number(stories[0]?.eligible ?? 0) !== Number(stories[0]?.total ?? 0))) {
         return badRequest("A digest needs at least five currently published and verified stories.");
       }
-      const scheduleAt = parsed.data.scheduleAt ? new Date(parsed.data.scheduleAt) : null;
+      const config = await getNewsletterConfig();
+      const scheduleAt = parsed.data.scheduleAt
+        ? new Date(parsed.data.scheduleAt)
+        : campaign[0].campaignType === "daily_digest"
+          ? nextZonedTime(config.timeZone, config.dailyDeliveryTime)
+          : null;
       if (scheduleAt && scheduleAt.getTime() <= Date.now()) return badRequest("Choose a future scheduled time.");
       if (scheduleAt) {
         const recipients = await countEligibleNewsletterRecipients(parsed.data.campaignId);
-        const config = await getNewsletterConfig();
         if (recipients > config.maxRecipientsPerCampaign) return badRequest("This campaign exceeds the configured recipient limit.");
         if (recipients >= 100 && parsed.data.confirmLargeSend !== true) return badRequest(`This will schedule ${recipients} emails. Confirm the recipient count before approval.`);
       }
@@ -235,7 +240,7 @@ export async function POST(request: Request) {
     if (action === "update-config") {
       const administrator = await requireRole("administrator");
       if (!administrator) return forbidden("Administrator access required.");
-      const parsed = z.object({ timeZone: z.string().min(3).max(80), dailySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weeklyDay: z.number().int().min(0).max(6), weeklySendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), automaticGeneration: z.boolean(), automaticSending: z.boolean(), maxRecipientsPerCampaign: z.number().int().min(1).max(100000) }).safeParse(body?.data);
+      const parsed = z.object({ timeZone: z.string().min(3).max(80), dailyGenerationTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), dailyDeliveryTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weeklyDay: z.number().int().min(0).max(6), weeklyGenerationTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), automaticGeneration: z.boolean(), automaticSending: z.boolean(), maxRecipientsPerCampaign: z.number().int().min(1).max(100000) }).safeParse(body?.data);
       if (!parsed.success) return badRequest("Invalid newsletter configuration.");
       try { new Intl.DateTimeFormat("en", { timeZone: parsed.data.timeZone }); } catch { return badRequest("Choose a supported time zone."); }
       const config = parseNewsletterConfig(parsed.data);

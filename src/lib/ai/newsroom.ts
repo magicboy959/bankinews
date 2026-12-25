@@ -46,6 +46,7 @@ export async function logAudit(action: string, entityType: string, entityId: num
 /* ---------------------------------- queue ---------------------------------- */
 
 export type JobType = "discover" | "research" | "draft" | "translate" | "risk" | "publish" | "social" | "analytics";
+export const SERVICE_ACCOUNT_WORKER_JOB_TYPES: readonly JobType[] = ["discover", "research", "draft", "translate", "risk"];
 
 export async function enqueueJob(jobType: JobType, storyId: number | null, payload?: unknown, priority = 100) {
   await dbQuery(
@@ -57,11 +58,15 @@ export async function enqueueJob(jobType: JobType, storyId: number | null, paylo
 }
 
 /** Atomically claim up to `limit` pending jobs (safe for concurrent workers). */
-export async function claimJobs(limit: number) {
+export async function claimJobs(limit: number, allowedJobTypes?: readonly JobType[]) {
+  const safeLimit = Number.isSafeInteger(limit) ? Math.min(100, Math.max(1, limit)) : 5;
+  if (allowedJobTypes && allowedJobTypes.length === 0) return [];
+  const typeClause = allowedJobTypes ? `AND job_type IN (${allowedJobTypes.map(() => "?").join(",")})` : "";
   return dbTransaction(async ({ query, execute }) => {
     const rows = await query<{ id: number }[]>(
-      `SELECT id FROM ai_jobs WHERE status = 'pending' AND scheduled_at <= NOW()
-       ORDER BY priority ASC, id ASC LIMIT ${limit} FOR UPDATE SKIP LOCKED`
+      `SELECT id FROM ai_jobs WHERE status = 'pending' AND scheduled_at <= NOW() ${typeClause}
+       ORDER BY priority ASC, id ASC LIMIT ${safeLimit} FOR UPDATE SKIP LOCKED`,
+      allowedJobTypes ? [...allowedJobTypes] : [],
     );
     for (const row of rows) {
       await execute(
@@ -696,12 +701,14 @@ async function generateSocialCopy(storyId: number, summary: string, settings: Ba
 
 /* ------------------------------ worker runner ------------------------------ */
 
-export async function runWorker(limit = 5) {
+export async function runWorker(limit = 5, options: { allowPublishing?: boolean } = {}) {
+  const allowPublishing = options.allowPublishing ?? true;
   await logAgentRun({ agentName: "worker", action: "worker_tick", status: "running" });
   try {
-    const settings = await getAiSettings();
+    const storedSettings = await getAiSettings();
+    const settings = allowPublishing ? storedSettings : { ...storedSettings, autoPublishEnabled: false, shadowMode: true };
     await requeueStaleJobs();
-    const jobIds = await claimJobs(limit);
+    const jobIds = await claimJobs(limit, allowPublishing ? undefined : SERVICE_ACCOUNT_WORKER_JOB_TYPES);
     let failed = 0;
     let retried = 0;
     for (const jobId of jobIds) {
@@ -736,9 +743,17 @@ export async function runWorker(limit = 5) {
             }
             break;
           case "publish":
+            if (!allowPublishing) {
+              await finishJob(jobId, "skipped", "Service-account worker cannot publish articles.");
+              continue;
+            }
             await publishStory(storyId!, settings, null);
             break;
           case "social": {
+            if (!allowPublishing) {
+              await finishJob(jobId, "skipped", "Service-account worker cannot publish social posts.");
+              continue;
+            }
             const channels = ((jobRow.payload as { channels?: string[] })?.channels ?? ["facebook", "instagram"]) as ("facebook" | "instagram")[];
             await publishSocial(storyId!, settings, channels);
             break;
@@ -777,4 +792,9 @@ export async function runWorker(limit = 5) {
     await logAgentRun({ agentName: "worker", action: "worker_tick", status: "failed", detail: { error: message.slice(0, 500) } });
     throw error;
   }
+}
+
+/** Service-account processing is draft/research only; publication and social jobs are excluded. */
+export async function runServiceWorker(limit = 5) {
+  return runWorker(limit, { allowPublishing: false });
 }

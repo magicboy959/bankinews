@@ -36,8 +36,8 @@ export async function GET(request: Request) {
 
   const now = new Date();
   const local = localClock(config.timeZone, now);
-  const dailyDue = isDue(local.time, config.dailySendTime);
-  const weeklyDue = local.weekday === config.weeklyDay && isDue(local.time, config.weeklySendTime);
+  const dailyDue = isDue(local.time, config.dailyGenerationTime);
+  const weeklyDue = local.weekday === config.weeklyDay && isDue(local.time, config.weeklyGenerationTime);
   const editions: Array<"daily_digest" | "weekly_report"> = [];
   if (dailyDue) editions.push("daily_digest");
   if (weeklyDue) editions.push("weekly_report");

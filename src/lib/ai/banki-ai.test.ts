@@ -4,12 +4,19 @@ import { assessRisk, HIGH_RISK_KEYWORDS, BLOCKED_KEYWORDS } from "@/lib/ai/risk"
 import { hashUrl, isLikelyDuplicate, normalizeUrlForHash, titleSimilarity } from "@/lib/ai/dedupe";
 import { estimateCostUsd, MODEL_PRICES } from "@/lib/ai/budget";
 import { parseAiSettings, DEFAULT_AI_SETTINGS } from "@/lib/ai/config";
-import { parseFeed } from "@/lib/ai/newsroom";
+import { parseFeed, SERVICE_ACCOUNT_WORKER_JOB_TYPES } from "@/lib/ai/newsroom";
 import { sourceRegistrationSchema, isAdministratorApprovedSource } from "@/lib/ai/source-registry";
 import { isPublicIpAddress, validatePublicHttpsUrl } from "@/lib/ai/source-security";
 import { collectSourceItems, isAllowedByRobots, parseWebsiteLinks } from "@/lib/ai/source-collectors";
 import { runOpenAiSmokeTest } from "@/lib/ai/openai";
 import { z } from "zod";
+
+test("service-account newsroom worker can process only non-publishing job types", () => {
+  assert.deepEqual(SERVICE_ACCOUNT_WORKER_JOB_TYPES, ["discover", "research", "draft", "translate", "risk"]);
+  assert.equal(SERVICE_ACCOUNT_WORKER_JOB_TYPES.includes("publish"), false);
+  assert.equal(SERVICE_ACCOUNT_WORKER_JOB_TYPES.includes("social"), false);
+});
+
 // Mirrors of the (non-exported) route schemas — kept in sync for validation tests.
 // (Route files must not export extra symbols under Next.js route type checks.)
 const bankiAiApprovalSchema = z.object({

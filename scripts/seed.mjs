@@ -1,13 +1,15 @@
 import mysql from "mysql2/promise";
 import bcrypt from "bcryptjs";
+import { databaseTlsOptions } from "./db-connection-security.mjs";
 
+const ssl = await databaseTlsOptions(process.env);
 const connection = await mysql.createConnection({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT ?? 3306),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
-  ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : undefined,
+  ssl,
 });
 
 function slugify(value) {
@@ -330,10 +332,10 @@ try {
   await connection.commit();
   console.log("Seed completed with demonstration content.");
   console.log("Demo admin: admin@bankinews.demo");
-  console.log("Demo password:", process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe123!");
-} catch (error) {
+  console.log("Demo admin credential is configured locally and was not displayed.");
+} catch {
   await connection.rollback();
-  console.error("Seed failed", error);
+  console.error("Seed failed; database details were omitted.");
   process.exitCode = 1;
 } finally {
   await connection.end();

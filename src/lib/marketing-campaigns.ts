@@ -234,9 +234,10 @@ export async function sendStoredMarketingCampaign(campaignId: number, batchSize 
         `UPDATE newsletter_deliveries SET status = 'accepted', provider = ?, provider_message_id = ?, accepted_at = NOW(), updated_at = NOW() WHERE id = ?`,
         [result.provider, result.messageId, delivery.id]
       );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Email send failed";
-      await dbExecute(`UPDATE newsletter_deliveries SET status = 'failed', error_message = ?, updated_at = NOW() WHERE id = ?`, [message.slice(0, 500), delivery.id]);
+    } catch {
+      // Provider exceptions may contain credentials, recipient data, or connection details.
+      // Preserve the delivery failure state without persisting external error text.
+      await dbExecute(`UPDATE newsletter_deliveries SET status = 'failed', error_message = ?, updated_at = NOW() WHERE id = ?`, ["Email delivery attempt failed; provider details omitted.", delivery.id]);
     }
   }
   return { ok: true, data: await finalizeCampaign(campaign) };

@@ -48,6 +48,11 @@ export function AdminShell({ children, user }: { children: React.ReactNode; user
                 {label}
               </Link>
             ))}
+            {user.role === "super_admin" && (
+              <Link href="/admin/service-accounts" className="block shrink-0 rounded-md px-3 py-2 text-sm font-semibold text-[var(--text-muted)] hover:bg-[var(--surface-strong)] md:shrink">
+                Service Accounts
+              </Link>
+            )}
           </nav>
           <form action={signOut} className="mt-3 md:mt-6">
             <button type="submit" className="w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold text-[var(--text-muted)] hover:bg-[var(--surface-strong)]">
