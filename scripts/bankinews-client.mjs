@@ -103,9 +103,18 @@ export async function bankinewsRequest({ path, method = "GET", body, idempotency
 
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
   const command = process.argv[2] || "health";
+  if (command === "keychain-check") {
+    try {
+      await readKeychainToken();
+      console.log("BankiNews Keychain item is available to the existing client.");
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "BankiNews Keychain item is unavailable.");
+      process.exitCode = 1;
+    }
+  } else {
   const paths = { health: "/health", sources: "/sources", articles: "/articles", rates: "/exchange-rates", stories: "/stories" };
   if (!paths[command]) {
-    console.error("Usage: node scripts/bankinews-client.mjs [health|sources|articles|rates|stories]");
+    console.error("Usage: node scripts/bankinews-client.mjs [keychain-check|health|sources|articles|rates|stories]");
     process.exitCode = 2;
   } else {
     try {
@@ -118,5 +127,6 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
       console.error(message);
       process.exitCode = 1;
     }
+  }
   }
 }
