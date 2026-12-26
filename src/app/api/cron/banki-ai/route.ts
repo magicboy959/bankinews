@@ -1,5 +1,5 @@
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
-import { serverError, ok } from "@/lib/http";
+import { serverError, ok, unauthorized } from "@/lib/http";
 import { runWorker, discoverFromSources } from "@/lib/ai/newsroom";
 import { getAiSettings } from "@/lib/ai/config";
 
@@ -11,7 +11,7 @@ import { getAiSettings } from "@/lib/ai/config";
 export async function GET(request: Request) {
   const authorized = isAuthorizedCronRequest(request.headers.get("authorization"), process.env.CRON_SECRET);
   if (!authorized) {
-    return serverError("Unauthorized");
+    return unauthorized();
   }
   const task = new URL(request.url).searchParams.get("task") ?? "worker";
   try {
