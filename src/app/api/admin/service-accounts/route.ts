@@ -27,7 +27,7 @@ export async function GET() {
   try {
     const [accounts, credentials, permissions, activity] = await Promise.all([
       dbQuery<Record<string, unknown>[]>(
-        `SELECT id, name, purpose, is_active AS isActive, created_at AS createdAt, updated_at AS updatedAt
+        `SELECT id, name, purpose, is_active AS isActive, is_archived AS isArchived, created_at AS createdAt, updated_at AS updatedAt
          FROM service_accounts ORDER BY id DESC LIMIT 200`,
       ),
       dbQuery<Record<string, unknown>[]>(
@@ -59,6 +59,7 @@ export async function POST(request: Request) {
   try {
     const parsed = createSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Invalid service-account configuration.", parsed.error.flatten());
+    if (parsed.data.name.toLowerCase() === "hunger automation") return badRequest("The Hunger Automation account already exists; use its existing account record.");
     if (parsed.data.expiresAt && new Date(parsed.data.expiresAt).getTime() <= Date.now()) return badRequest("Credential expiry must be in the future.");
 
     const tokenId = randomUUID();

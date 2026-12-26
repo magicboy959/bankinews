@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -20,8 +22,9 @@ async function readKeychainToken() {
   if (process.platform !== "darwin") throw new Error("BankiNews client requires macOS Keychain on this host.");
   const service = process.env.BANKINEWS_KEYCHAIN_SERVICE || DEFAULT_KEYCHAIN_SERVICE;
   const account = process.env.BANKINEWS_KEYCHAIN_ACCOUNT || DEFAULT_KEYCHAIN_ACCOUNT;
+  const keychain = process.env.BANKINEWS_KEYCHAIN_PATH || path.join(os.homedir(), "Library/Keychains/login.keychain-db");
   try {
-    const { stdout } = await execFileAsync("security", ["find-generic-password", "-s", service, "-a", account, "-w"], {
+    const { stdout } = await execFileAsync("security", ["find-generic-password", "-s", service, "-a", account, "-w", keychain], {
       encoding: "utf8", timeout: 10_000, maxBuffer: 4096,
     });
     const token = stdout.trim();

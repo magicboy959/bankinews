@@ -555,7 +555,8 @@ export async function publishStory(
     return { published: false, reason: "Story is BLOCKED by deterministic risk rules." };
   }
   const canAutoPublish =
-    riskLevel === "low" && settings.autoPublishEnabled && !settings.shadowMode;
+    riskLevel === "low" && settings.autoPublishEnabled && !settings.shadowMode &&
+    await storyHasNonDiscoverySource(storyId);
   const hasApproval = await dbQuery<{ id: number }[]>(
     `SELECT id FROM ai_approvals WHERE story_id = ? AND decision = 'approved' ORDER BY id DESC LIMIT 1`,
     [storyId]
@@ -640,6 +641,14 @@ export async function publishStory(
   await logAudit("banki_ai_publish", "articles", articleId, userId, { storyId, riskLevel, approvedBy: options.approvedBy ?? null });
   await enqueueJob("social", storyId, { articleId });
   return { published: true, articleId };
+}
+
+async function storyHasNonDiscoverySource(storyId: number): Promise<boolean> {
+  const rows = await dbQuery<{ sourceClass: string }[]>(
+    `SELECT src.source_class AS sourceClass FROM ai_stories st
+     JOIN ai_sources src ON src.id = st.source_id WHERE st.id = ? LIMIT 1`, [storyId]
+  );
+  return Boolean(rows[0] && rows[0].sourceClass !== "discovery_aggregation");
 }
 
 /* ------------------------------- social posts ------------------------------ */

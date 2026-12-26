@@ -12,7 +12,7 @@ export default async function BankiAiPage() {
   const settings = await getAiSettings();
   const sources = await dbQuery<{
     id: number; name: string; url: string; platform: "facebook" | "website" | "rss" | "other"; platformObjectId: string | null;
-    language: string; categorySlug: string | null; isEnabled: number; verificationStatus: string;
+    language: string; categorySlug: string | null; sourceClass: "official_primary" | "independent_news_media" | "discovery_aggregation"; isEnabled: number; verificationStatus: string;
     registeredBy: number | null; verifiedBy: number | null; verifiedByName: string | null;
     verifiedAt: string | null; lastCheckedAt: string | null; lastSuccessAt: string | null;
     lastSuccessfulPostAt: string | null; accessStatus: string; lastError: string | null;
@@ -21,7 +21,7 @@ export default async function BankiAiPage() {
     postsDiscovered: number; articlesGenerated: number;
   }[]>(
     `SELECT src.id, src.name, src.url, src.platform, src.platform_object_id AS platformObjectId,
-            src.language, src.category_slug AS categorySlug, src.is_enabled AS isEnabled,
+            src.language, src.category_slug AS categorySlug, src.source_class AS sourceClass, src.is_enabled AS isEnabled,
             src.verification_status AS verificationStatus, src.registered_by AS registeredBy,
             src.verified_by AS verifiedBy, verifier.display_name AS verifiedByName,
             src.verified_at AS verifiedAt, src.last_checked_at AS lastCheckedAt,

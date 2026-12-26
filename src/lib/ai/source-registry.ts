@@ -2,12 +2,14 @@ import { z } from "zod";
 
 export const sourcePlatformSchema = z.enum(["facebook", "website", "rss", "other"]);
 export const organizationCategorySchema = z.enum(["regulator", "bank", "financial_institution", "news", "other"]);
+export const sourceClassSchema = z.enum(["official_primary", "independent_news_media", "discovery_aggregation"]);
 
 export const sourceRegistrationSchema = z.object({
   organizationId: z.number().int().positive().nullable().optional(),
   nameAr: z.string().trim().min(2).max(200).optional(),
   nameEn: z.string().trim().min(2).max(200).optional(),
   organizationCategory: organizationCategorySchema.default("other"),
+  sourceClass: sourceClassSchema.default("discovery_aggregation"),
   url: z.string().url().max(1000),
   platform: sourcePlatformSchema,
   platformObjectId: z.string().trim().max(255).nullable().optional(),

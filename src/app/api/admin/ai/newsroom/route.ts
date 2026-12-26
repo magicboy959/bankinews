@@ -91,7 +91,7 @@ export async function GET() {
       ),
       dbQuery(
         `SELECT src.id, src.name, src.url, src.platform, src.platform_object_id AS platformObjectId,
-                src.language, src.category_slug AS categorySlug, src.is_enabled AS isEnabled,
+                src.language, src.category_slug AS categorySlug, src.source_class AS sourceClass, src.is_enabled AS isEnabled,
                 src.verification_status AS verificationStatus, src.registered_by AS registeredBy,
                 src.verified_by AS verifiedBy, verifier.display_name AS verifiedByName,
                 src.verified_at AS verifiedAt, src.last_checked_at AS lastCheckedAt,
@@ -176,12 +176,12 @@ export async function POST(request: Request) {
           if (canAdoptLegacy) {
             await execute(
               `UPDATE ai_sources SET organization_id = ?, name = ?, platform = ?, platform_object_id = ?,
-                      language = ?, source_type = ?, category_slug = ?, registered_by = ?, is_enabled = 0,
+                      language = ?, source_type = ?, source_class = ?, category_slug = ?, registered_by = ?, is_enabled = 0,
                       is_official = 0, verification_status = 'unverified', verified_by = NULL, verified_at = NULL,
                       access_status = 'not_checked', last_error = NULL, consecutive_failures = 0
                WHERE id = ?`,
               [organizationId, sourceName, d.platform, d.platformObjectId ?? null, d.language,
-                legacySourceType, d.categorySlug ?? null, user.id, duplicate[0].id]
+                legacySourceType, d.sourceClass, d.categorySlug ?? null, user.id, duplicate[0].id]
             );
             await execute(
               `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, previous_status, new_status, metadata)
@@ -194,11 +194,11 @@ export async function POST(request: Request) {
         }
         const inserted = await execute(
           `INSERT INTO ai_sources
-             (organization_id, name, url, platform, platform_object_id, language, source_type, category_slug,
+             (organization_id, name, url, platform, platform_object_id, language, source_type, source_class, category_slug,
               is_enabled, is_official, verification_status, registered_by, polling_interval_minutes, trust_level, access_status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'unverified', ?, ?, 'low', 'not_checked')`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'unverified', ?, ?, 'low', 'not_checked')`,
           [organizationId, sourceName, sourceUrl, d.platform, d.platformObjectId ?? null, d.language,
-            legacySourceType, d.categorySlug ?? null, user.id, d.pollingIntervalMinutes]
+            legacySourceType, d.sourceClass, d.categorySlug ?? null, user.id, d.pollingIntervalMinutes]
         );
         const sourceId = Number(inserted.insertId);
         await execute(
@@ -232,7 +232,7 @@ export async function POST(request: Request) {
       await dbTransaction(async ({ execute }) => {
         await execute(
           `UPDATE ai_sources SET verification_status = 'verified', verified_by = ?, verified_at = NOW(),
-                  is_official = 1, access_status = 'not_checked', last_error = NULL WHERE id = ?`,
+                  is_official = IF(source_class = 'official_primary', 1, 0), access_status = 'not_checked', last_error = NULL WHERE id = ?`,
           [user.id, source.id]
         );
         await execute(

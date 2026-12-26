@@ -34,8 +34,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (action.action === "rotate-token" && action.expiresAt && new Date(action.expiresAt).getTime() <= Date.now()) {
       return badRequest("Credential expiry must be in the future.");
     }
-    const existing = await dbQuery<{ id: number }[]>(`SELECT id FROM service_accounts WHERE id = ? LIMIT 1`, [accountId]);
+    const existing = await dbQuery<{ id: number; is_archived: number }[]>(`SELECT id, is_archived FROM service_accounts WHERE id = ? LIMIT 1`, [accountId]);
     if (!existing[0]) return notFound("Service account not found.");
+    if (existing[0].is_archived && parsed.data.action !== "set-active") return forbidden("Archived service accounts are read-only; credential rotation and permission changes are blocked.");
+    if (existing[0].is_archived && parsed.data.action === "set-active" && parsed.data.active) return forbidden("Archived service accounts cannot be enabled.");
 
     let response: Record<string, unknown> = { updated: true };
     let auditAction = `service_account_${action.action.replaceAll("-", "_")}`;

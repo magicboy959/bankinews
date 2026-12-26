@@ -7,7 +7,7 @@ type Permission =
   | "newsroom:read" | "newsroom:process" | "exchange_rates:read" | "exchange_rates:manage"
   | "newsletters:read" | "newsletters:draft" | "newsletters:send"
   | "sources:manage" | "subscribers:manage" | "settings:manage";
-type Account = { id: number; name: string; purpose: string; isActive: number | boolean; createdAt: string; updatedAt: string };
+type Account = { id: number; name: string; purpose: string; isActive: number | boolean; isArchived: number | boolean; createdAt: string; updatedAt: string };
 type Credential = { id: number; accountId: number; tokenId: string; tokenHint: string; label: string; createdAt: string; expiresAt: string | null; revokedAt: string | null; lastUsedAt: string | null };
 type Grant = { accountId: number; permission: Permission; isGranted: number | boolean; updatedAt: string };
 type Activity = { id: number; accountId: number | null; action: string; entityType: string | null; entityId: number | null; outcome: string; metadata: unknown; createdAt: string };
@@ -49,6 +49,7 @@ export function ServiceAccountsManager() {
   const [oneTimeToken, setOneTimeToken] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   const reload = useCallback(async () => {
     setBusy(true);
@@ -113,7 +114,7 @@ export function ServiceAccountsManager() {
 
       <form onSubmit={createAccount} className="space-y-4 rounded-xl border border-[var(--border)] p-4">
         <h2 className="text-lg font-semibold">Create service account and API token</h2>
-        <p className="text-sm text-[var(--text-muted)]">The token is returned once and never written to logs or the database. Publishing and sending scopes start disabled.</p>
+        <p className="text-sm text-[var(--text-muted)]">Hunger Automation already exists as Account #1. This form cannot create another Hunger account; use Account #1 below to provision its replacement credential.</p>
         <label className="block text-sm">Account name<input className="mt-1 w-full rounded border p-2" value={name} onChange={(event) => setName(event.target.value)} required maxLength={160} /></label>
         <label className="block text-sm">Purpose<input className="mt-1 w-full rounded border p-2" value={purpose} onChange={(event) => setPurpose(event.target.value)} required maxLength={500} /></label>
         <label className="block text-sm">Token label<input className="mt-1 w-full rounded border p-2" value={tokenLabel} onChange={(event) => setTokenLabel(event.target.value)} required maxLength={120} /></label>
@@ -125,18 +126,19 @@ export function ServiceAccountsManager() {
             <span>{permission.label}{permission.privileged ? " — disabled by default" : ""}</span>
           </label>)}
         </fieldset>
-        <button disabled={busy} className="rounded bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Create account and generate token</button>
+        <button disabled={busy || name.trim().toLowerCase() === "hunger automation"} className="rounded bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Create account and generate token</button>
       </form>
 
       <div className="space-y-4">
         <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Configured accounts</h2><button disabled={busy} onClick={() => void reload()} className="rounded border px-3 py-2 text-sm">Refresh</button></div>
-        {accounts.length === 0 && <p className="text-sm text-[var(--text-muted)]">No service-account records exist.</p>}
-        {accounts.map((account) => <article key={account.id} className="space-y-4 rounded-xl border border-[var(--border)] p-4">
+        <button onClick={() => setShowArchived((value) => !value)} className="rounded border px-3 py-2 text-sm">{showArchived ? "Hide archived accounts" : `Show archived accounts (${accounts.filter((a) => Boolean(a.isArchived)).length})`}</button>
+        {accounts.filter((account) => showArchived || !account.isArchived).length === 0 && <p className="text-sm text-[var(--text-muted)]">No active service-account records exist.</p>}
+        {accounts.filter((account) => showArchived || !account.isArchived).map((account) => <article key={account.id} className="space-y-4 rounded-xl border border-[var(--border)] p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><h3 className="font-semibold">{account.name}</h3><p className="text-sm text-[var(--text-muted)]">{account.purpose}</p><p className="mt-1 text-xs">Account #{account.id} · {account.isActive ? "Active" : "Disabled"}</p></div>
+            <div><h3 className="font-semibold">{account.name}</h3><p className="text-sm text-[var(--text-muted)]">{account.purpose}</p><p className="mt-1 text-xs">Account ID: {account.id} · {account.isActive ? "Active" : "Disabled"}{account.isArchived ? " · Archived, read-only" : ""}</p></div>
             <div className="flex gap-2">
-              <button disabled={busy} onClick={() => { const label = window.prompt("Label for replacement token", "Hunger Mac token rotation"); if (label) void sendAction(account.id, { action: "rotate-token", label }); }} className="rounded border px-3 py-2 text-sm">Rotate token</button>
-              <button disabled={busy} onClick={() => void sendAction(account.id, { action: "set-active", active: !account.isActive })} className="rounded border px-3 py-2 text-sm">{account.isActive ? "Disable account" : "Enable account"}</button>
+              {!account.isArchived && <button disabled={busy} onClick={() => { const label = window.prompt(`Provision replacement credential for Account #${account.id} (${account.name})`, "Hunger Automation Keychain credential"); if (label) void sendAction(account.id, { action: "rotate-token", label }); }} className="rounded border px-3 py-2 text-sm">{account.id === 1 ? "Provision Account #1 credential" : "Rotate token"}</button>}
+              {!account.isArchived && <button disabled={busy} onClick={() => void sendAction(account.id, { action: "set-active", active: !account.isActive })} className="rounded border px-3 py-2 text-sm">{account.isActive ? "Disable account" : "Enable account"}</button>}
             </div>
           </div>
           <div className="space-y-2"><h4 className="text-sm font-semibold">Permissions</h4><div className="grid gap-2 sm:grid-cols-2">

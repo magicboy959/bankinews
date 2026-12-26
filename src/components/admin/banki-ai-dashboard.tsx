@@ -24,6 +24,7 @@ type Source = {
   platformObjectId: string | null;
   language: string;
   categorySlug: string | null;
+  sourceClass: "official_primary" | "independent_news_media" | "discovery_aggregation";
   isEnabled: number | boolean;
   verificationStatus: "unverified" | "verified" | "revoked" | string;
   registeredBy: number | null;
@@ -89,6 +90,21 @@ const stateLabels: Record<string, string> = {
 
 const riskLabels: Record<string, string> = { low: "منخفضة", medium: "متوسطة", high: "عالية", blocked: "محظورة" };
 
+const sourceCandidates = [
+  { ar: "بنك السودان المركزي", en: "Central Bank of Sudan", url: "https://cbos.gov.sd", socialUrl: "https://www.facebook.com/CentralBankOfSudan", category: "regulator", sourceClass: "official_primary", evidence: "CBOS publication names the website and Facebook page." },
+  { ar: "بنك الخرطوم", en: "Bank of Khartoum", url: "https://www.bankofkhartoum.com/sudan/", socialUrl: "https://www.facebook.com/bankofkhartoum", category: "bank", sourceClass: "official_primary", evidence: "Bank documents use the domain and Facebook handle; BDSF directory also lists a legacy domain." },
+  { ar: "بنك أم درمان الوطني", en: "Omdurman National Bank", url: "https://www.onb-sd.com/en/", category: "bank", sourceClass: "official_primary", evidence: "Live site identifies the bank; a BDSF listing also names omd-bank.com." },
+  { ar: "بنك فيصل الإسلامي", en: "Faisal Islamic Bank Sudan", url: "", category: "bank", evidence: "BDSF lists fibsudan.com, but that domain currently redirects to unrelated gambling content; excluded pending bank confirmation." },
+  { ar: "البنك السوداني الفرنسي", en: "Sudanese French Bank", url: "https://www.sfbank.net", category: "bank", sourceClass: "official_primary", evidence: "Domain listed by BDSF; live ownership and availability not confirmed." },
+  { ar: "البنك الزراعي التجاري", en: "Farmers Commercial Bank", url: "https://www.fcb.sd", category: "bank", sourceClass: "official_primary", evidence: "Domain listed by BDSF; live ownership and availability not confirmed." },
+  { ar: "بنك العمال الوطني", en: "Workers’ National Bank", url: "https://www.wnb-sd.com", category: "bank", sourceClass: "official_primary", evidence: "Website and contact domain listed on a CBOS bank profile; live availability not confirmed." },
+  { ar: "بنك الثروة الحيوانية", en: "Animal Resources Bank", url: "https://www.ar-bank.sd", category: "bank", sourceClass: "official_primary", evidence: "Domain listed by BDSF; live ownership and availability not confirmed." },
+  { ar: "بنك النيل للتجارة والتنمية", en: "Al Nile Bank", url: "https://alnilebank.com", category: "bank", sourceClass: "official_primary", evidence: "Live bank contact page and bank documents use this domain." },
+  { ar: "بنك السلام السودان", en: "Al Salam Bank Sudan", url: "https://www.alsalambank.net", category: "bank", sourceClass: "official_primary", evidence: "Domain listed by BDSF; live ownership and availability not confirmed." },
+  { ar: "البنك الإسلامي السوداني", en: "Sudanese Islamic Bank", url: "https://www.sib.sd", category: "bank", sourceClass: "official_primary", evidence: "Domain listed by BDSF; live ownership and availability not confirmed." },
+  { ar: "وكالة السودان للأنباء", en: "Sudan News Agency", url: "https://www.suna.sd/en", socialUrl: "https://www.facebook.com/SudanNewsAgency", category: "news", sourceClass: "official_primary", evidence: "Live agency site embeds the Facebook Page and publishes current stories." },
+] as const;
+
 export function BankiAiDashboard({
   initialSettings,
   initialSources,
@@ -109,8 +125,8 @@ export function BankiAiDashboard({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"overview" | "stories" | "sources" | "settings">("overview");
-  const [newSource, setNewSource] = useState({
-    organizationId: "", nameAr: "", nameEn: "", organizationCategory: "bank",
+  const [newSource, setNewSource] = useState<{ organizationId: string; nameAr: string; nameEn: string; organizationCategory: string; sourceClass: Source["sourceClass"]; url: string; platform: string; platformObjectId: string; language: string; pollingIntervalMinutes: number }>({
+    organizationId: "", nameAr: "", nameEn: "", organizationCategory: "bank", sourceClass: "official_primary" as const,
     url: "", platform: "rss", platformObjectId: "", language: "ar", pollingIntervalMinutes: 60,
   });
 
@@ -297,6 +313,19 @@ export function BankiAiDashboard({
 
       {tab === "sources" && (
         <section className="space-y-4">
+          <section className="rounded-lg border p-4">
+            <h3 className="font-semibold">مرشّحو المصادر الرسمية — غير موثّقين وغير مفعّلين</h3>
+            <p className="my-2 text-xs text-[var(--text-muted)]">هذه روابط مرشحة فقط. أُخذت روابط البنوك من دليل اتحاد ضمان الودائع أو موقع الجهة نفسه. أضف الرابط بعد مراجعتك؛ التسجيل لا يوثّق المصدر ولا يفعّله. لم أضف RSS أو صفحات Facebook لم أتمكن من تأكيد ملكيتها.</p>
+            <ul className="space-y-2">
+              {sourceCandidates.map((candidate) => <li key={candidate.en} className="flex flex-wrap items-start justify-between gap-3 rounded border p-2 text-xs">
+                <div><strong>{candidate.ar} · {candidate.en}</strong><div className="mt-1 text-[var(--text-muted)]">{candidate.evidence}</div>{candidate.url && <a className="mt-1 block break-all underline" href={candidate.url} target="_blank" rel="noreferrer" dir="ltr">Website: {candidate.url}</a>}{"socialUrl" in candidate && candidate.socialUrl && <a className="mt-1 block break-all underline" href={candidate.socialUrl} target="_blank" rel="noreferrer" dir="ltr">Facebook: {candidate.socialUrl}</a>}<div className="mt-1 text-[var(--text-muted)]">No official RSS feed confirmed in this review.</div></div>
+                {candidate.url && <button type="button" className="rounded border px-2 py-1" onClick={() => {
+                  const organization = organizations.find((item) => item.nameEn.toLowerCase() === candidate.en.toLowerCase());
+                  setNewSource({ ...newSource, organizationId: organization ? String(organization.id) : "", nameAr: candidate.ar, nameEn: candidate.en, organizationCategory: candidate.category, sourceClass: candidate.sourceClass, url: candidate.url, platform: "website", platformObjectId: "", language: "ar", pollingIntervalMinutes: 60 });
+                }}>جهّز للتسجيل غير الموثّق</button>}
+              </li>)}
+            </ul>
+          </section>
           <form
             className="grid gap-2 rounded-lg border p-4 md:grid-cols-3"
             onSubmit={async (event) => {
@@ -306,6 +335,7 @@ export function BankiAiDashboard({
                 nameAr: newSource.organizationId ? undefined : newSource.nameAr,
                 nameEn: newSource.organizationId ? undefined : newSource.nameEn,
                 organizationCategory: newSource.organizationCategory,
+                sourceClass: newSource.sourceClass,
                 url: newSource.url,
                 platform: newSource.platform,
                 platformObjectId: newSource.platformObjectId || null,
@@ -338,6 +368,13 @@ export function BankiAiDashboard({
             <label className="grid gap-1 text-xs">رابط المصدر الرسمي
               <input required type="url" value={newSource.url} onChange={(e) => setNewSource({ ...newSource, url: e.target.value })} placeholder="https://…" dir="ltr" className="rounded border p-2 text-sm" />
             </label>
+            <label className="grid gap-1 text-xs">تصنيف المصدر
+              <select value={newSource.sourceClass} onChange={(e) => setNewSource({ ...newSource, sourceClass: e.target.value as typeof newSource.sourceClass })} className="rounded border p-2 text-sm">
+                <option value="official_primary">مصدر رسمي أولي</option>
+                <option value="independent_news_media">وسيلة إعلام مستقلة راسخة</option>
+                <option value="discovery_aggregation">اكتشاف وتجميع — لا يجيز النشر الآلي منفرداً</option>
+              </select>
+            </label>
             <label className="grid gap-1 text-xs">المنصة
               <select value={newSource.platform} onChange={(e) => setNewSource({ ...newSource, platform: e.target.value })} className="rounded border p-2 text-sm">
                 <option value="facebook">Facebook</option><option value="website">Website</option><option value="rss">RSS / Atom</option><option value="other">Other (disabled until supported)</option>
@@ -364,6 +401,7 @@ export function BankiAiDashboard({
                     <div className="mt-1 break-all text-xs text-[var(--text-muted)]" dir="ltr">{source.url}</div>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs">
                       <span className="rounded bg-slate-100 px-2 py-1">{source.platform}</span>
+                      <span className="rounded bg-slate-100 px-2 py-1">{source.sourceClass === "official_primary" ? "رسمي أولي" : source.sourceClass === "independent_news_media" ? "إعلام مستقل" : "اكتشاف وتجميع · لا نشر آلي منفرد"}</span>
                       <span className={`rounded px-2 py-1 ${source.verificationStatus === "verified" ? "bg-green-100 text-green-800" : source.verificationStatus === "revoked" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>
                         {source.verificationStatus === "verified" ? "موثّق إدارياً" : source.verificationStatus === "revoked" ? "ملغى" : "غير موثّق"}
                       </span>
