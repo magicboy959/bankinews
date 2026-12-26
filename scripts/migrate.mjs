@@ -27,6 +27,13 @@ const LEGACY_MIGRATION_PREFLIGHT_TABLES = {
     "service_account_idempotency",
     "service_account_audit_events",
   ],
+  "032_service_account_archive_source_class.sql": [],
+};
+const LEGACY_MIGRATION_PREFLIGHT_COLUMNS = {
+  "032_service_account_archive_source_class.sql": [
+    { table: "service_accounts", column: "is_archived" },
+    { table: "ai_sources", column: "source_class" },
+  ],
 };
 const HISTORICAL_SCHEMA_RECONCILIATION = {
   "014_add_article_featured_flag.sql": {
@@ -179,14 +186,17 @@ export function analyzeLegacyLedger(migrations, legacyRows) {
   };
 }
 
-export function analyzeLegacyMigrationPreflight(fileName, presentTables) {
+export function analyzeLegacyMigrationPreflight(fileName, presentTables, presentColumns = []) {
   const expectedTables = LEGACY_MIGRATION_PREFLIGHT_TABLES[fileName];
-  if (!expectedTables) return { safe: false, reason: "no explicit legacy-ledger schema preflight exists" };
+  const expectedColumns = LEGACY_MIGRATION_PREFLIGHT_COLUMNS[fileName];
+  if (!expectedTables && !expectedColumns) return { safe: false, reason: "no explicit legacy-ledger schema preflight exists" };
   const expected = new Set(expectedTables);
   const present = [...new Set(presentTables.map(String).filter((name) => expected.has(name)))].sort();
-  return present.length
-    ? { safe: false, reason: "target tables already exist; partial application review required", present }
-    : { safe: true, reason: null, present: [] };
+  const expectedColumnNames = new Set((expectedColumns ?? []).map(({ table, column }) => `${table}.${column}`));
+  const presentColumnNames = [...new Set(presentColumns.map(String).filter((name) => expectedColumnNames.has(name)))].sort();
+  if (present.length) return { safe: false, reason: "target tables already exist; partial application review required", present };
+  if (presentColumnNames.length) return { safe: false, reason: "target columns already exist; partial application review required", presentColumns: presentColumnNames };
+  return { safe: true, reason: null, present: [], presentColumns: [] };
 }
 
 export function analyzeHistoricalSchema(fileName, columnRows, indexRows) {
@@ -375,13 +385,26 @@ async function acquireLock(connection) {
 
 async function verifyLegacyMigrationPreflight(connection, migration) {
   const expectedTables = LEGACY_MIGRATION_PREFLIGHT_TABLES[migration.fileName];
+  const expectedColumns = LEGACY_MIGRATION_PREFLIGHT_COLUMNS[migration.fileName] ?? [];
   if (!expectedTables) throw new Error(`No legacy-ledger schema preflight is defined for ${migration.fileName}; refusing execution.`);
-  const [rows] = await connection.query(
-    `SELECT TABLE_NAME AS tableName FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${expectedTables.map(() => "?").join(",")})`,
-    expectedTables,
+  const tableRows = expectedTables.length
+    ? (await connection.query(
+      `SELECT TABLE_NAME AS tableName FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${expectedTables.map(() => "?").join(",")})`,
+      expectedTables,
+    ))[0]
+    : [];
+  const columnRows = expectedColumns.length
+    ? (await connection.query(
+      `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (${expectedColumns.map(() => "(TABLE_NAME = ? AND COLUMN_NAME = ?)").join(" OR ")})`,
+      expectedColumns.flatMap(({ table, column }) => [table, column]),
+    ))[0]
+    : [];
+  const result = analyzeLegacyMigrationPreflight(
+    migration.fileName,
+    tableRows.map((row) => row.tableName),
+    columnRows.map((row) => `${row.tableName}.${row.columnName}`),
   );
-  const result = analyzeLegacyMigrationPreflight(migration.fileName, rows.map((row) => row.tableName));
-  if (!result.safe) throw new Error(`Pending legacy migration ${migration.fileName} is unsafe: ${result.reason} (${result.present?.join(", ") || "unknown"}).`);
+  if (!result.safe) throw new Error(`Pending legacy migration ${migration.fileName} is unsafe: ${result.reason} (${result.present?.join(", ") || result.presentColumns?.join(", ") || "unknown"}).`);
 }
 
 async function applyMigrations(connection, migrations, ledgerRows, { ledgerName = LEDGER, legacyAppliedNames = [] } = {}) {

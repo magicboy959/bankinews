@@ -208,10 +208,16 @@ test("forward ledger validates new migration checksums, ordering, and duplicate 
 
 test("legacy migration preflight only permits an explicitly mapped migration with no target tables present", () => {
   assert.deepEqual(analyzeLegacyMigrationPreflight("031_banki_service_accounts.sql", []), {
-    safe: true, reason: null, present: [],
+    safe: true, reason: null, present: [], presentColumns: [],
   });
   const partial = analyzeLegacyMigrationPreflight("031_banki_service_accounts.sql", ["service_accounts"]);
   assert.equal(partial.safe, false);
   assert.deepEqual(partial.present, ["service_accounts"]);
+  assert.deepEqual(analyzeLegacyMigrationPreflight("032_service_account_archive_source_class.sql", [], []), {
+    safe: true, reason: null, present: [], presentColumns: [],
+  });
+  const partialColumn = analyzeLegacyMigrationPreflight("032_service_account_archive_source_class.sql", [], ["ai_sources.source_class"]);
+  assert.equal(partialColumn.safe, false);
+  assert.deepEqual(partialColumn.presentColumns, ["ai_sources.source_class"]);
   assert.equal(analyzeLegacyMigrationPreflight("032_unknown.sql", []).safe, false);
 });
